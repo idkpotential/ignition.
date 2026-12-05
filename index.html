@@ -57,6 +57,27 @@
         background: #10b981; /* Green */
       }
 
+      .slider-row {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        color: #ccc;
+      }
+
+      #day-slider {
+        flex: 1;
+        cursor: pointer;
+      }
+
+      .btn-live {
+        padding: 4px 12px;
+        font-size: 13px;
+        background: #333;
+        color: white;
+      }
+
       /* MAIN: Center Task & Timer */
       main {
         flex: 6;
@@ -168,6 +189,77 @@
         padding: 4px 0;
         border-bottom: 1px solid #2a2a2a;
       }
+      .history {
+        border: 1px solid #333;
+        background: #1e1e1e;
+        padding: 12px;
+        border-radius: 8px;
+      }
+      .history summary {
+        cursor: pointer;
+        font-weight: bold;
+      }
+      .calendar {
+        max-width: 34rem;
+        margin: 12px auto;
+      }
+      .month-nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .month-nav button,
+      .day {
+        background: #292929;
+        color: #eee;
+        padding: 8px;
+      }
+      .month-nav button:disabled {
+        opacity: 0.35;
+      }
+      .days {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        margin: 10px 0;
+      }
+      .weekday {
+        text-align: center;
+        color: #bbb;
+        font-size: 12px;
+      }
+      .day {
+        display: grid;
+        justify-items: center;
+        gap: 3px;
+        font-size: 14px;
+      }
+      .day[aria-pressed="true"] {
+        outline: 2px solid #10b981;
+        outline-offset: -2px;
+      }
+      .day .done {
+        color: #50deb0;
+      }
+      #day-tasks {
+        margin: 6px 0 0 20px;
+        overflow-wrap: anywhere;
+      }
+      #day-tasks li {
+        margin-top: 4px;
+      }
+      @media (max-width: 540px) {
+        footer {
+          flex-direction: column;
+        }
+        .btn-group {
+          flex-wrap: wrap;
+          justify-content: center;
+        }
+        #day-slider {
+          min-width: 0;
+        }
+      }
     </style>
   </head>
   <body>
@@ -177,6 +269,14 @@
         <div id="day-text">Calculating time left today...</div>
         <div class="bar-bg">
           <div id="bar-fill"></div>
+        </div>
+
+        <div class="slider-row">
+          <label for="day-slider">
+            Simulate Time: <strong id="slider-time">Live</strong>
+          </label>
+          <input type="range" id="day-slider" min="420" max="1380" step="15" />
+          <button class="btn-live" onclick="resetToLive()">Live</button>
         </div>
       </div>
     </header>
@@ -202,6 +302,9 @@
         <div class="btn-group" id="choice-buttons">
           <button class="btn-pomo" onclick="startPomodoro()">
             Start 25m Pomodoro
+          </button>
+          <button class="btn-pomo" onclick="stopTask('Completed!')">
+            Mark Done
           </button>
           <button class="btn-stop" onclick="stopTask('Stopped guilt-free')">
             Stop Guilt-Free
@@ -233,8 +336,33 @@
       </div>
     </footer>
 
+    <details class="history" id="history">
+      <summary>Completed tasks</summary>
+      <div class="calendar">
+        <div class="month-nav">
+          <button aria-label="Previous month" onclick="changeMonth(-1)">
+            ‹
+          </button>
+          <strong id="month-label"></strong>
+          <button
+            id="next-month"
+            aria-label="Next month"
+            onclick="changeMonth(1)"
+          >
+            ›
+          </button>
+        </div>
+        <div class="days" id="days"></div>
+        <strong id="selected-date"></strong>
+        <ul id="day-tasks"></ul>
+        <p id="empty-day">No completed tasks.</p>
+      </div>
+    </details>
+
     <script>
       // Grab HTML elements
+      const daySlider = document.getElementById("day-slider");
+      const sliderTime = document.getElementById("slider-time");
       const dayText = document.getElementById("day-text");
       const barFill = document.getElementById("bar-fill");
       const taskInput = document.getElementById("task-input");
@@ -249,6 +377,102 @@
       let timerInterval = null;
       let secondsLeft = 0;
       let demoMode = false;
+      let simulatedMins = null;
+
+      const completionPrefix = "ignition.completed.";
+      let selectedDate = new Date();
+
+      function dateKey(date) {
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join(
+          "-",
+        );
+      }
+
+      function changeMonth(offset) {
+        selectedDate = new Date(
+          selectedDate.getFullYear(),
+          selectedDate.getMonth() + offset,
+          1,
+        );
+        renderHistory();
+      }
+
+      function renderHistory() {
+        const year = selectedDate.getFullYear();
+        const month = selectedDate.getMonth();
+        const today = new Date();
+        const tasksByDay = new Map();
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith(completionPrefix)) continue;
+          const day = key.slice(completionPrefix.length).split("/")[0];
+          if (!tasksByDay.has(day)) tasksByDay.set(day, []);
+          tasksByDay.get(day).push(localStorage.getItem(key));
+        }
+        document.getElementById("month-label").textContent =
+          selectedDate.toLocaleDateString(undefined, {
+            month: "long",
+            year: "numeric",
+          });
+        document.getElementById("next-month").disabled =
+          year === today.getFullYear() && month === today.getMonth();
+        const days = document.getElementById("days");
+        days.replaceChildren();
+        for (const name of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+          const label = document.createElement("span");
+          label.className = "weekday";
+          label.textContent = name;
+          days.append(label);
+        }
+        const lastDay = new Date(year, month + 1, 0).getDate();
+        for (let n = 1; n <= lastDay; n++) {
+          const date = new Date(year, month, n);
+          const count = tasksByDay.get(dateKey(date))?.length || 0;
+          const button = document.createElement("button");
+          button.className = "day";
+          if (n === 1)
+            button.style.gridColumnStart = ((date.getDay() + 6) % 7) + 1;
+          button.setAttribute("aria-pressed", n === selectedDate.getDate());
+          button.setAttribute(
+            "aria-label",
+            date.toDateString() + ", completed tasks: " + count,
+          );
+          button.textContent = n;
+          const box = document.createElement("span");
+          box.setAttribute("aria-hidden", "true");
+          box.textContent = count ? "☑" : "☐";
+          if (count) box.className = "done";
+          button.append(box);
+          button.onclick = () => {
+            selectedDate = date;
+            renderHistory();
+            days.querySelector('[aria-pressed="true"]').focus();
+          };
+          days.append(button);
+        }
+        document.getElementById("selected-date").textContent =
+          selectedDate.toLocaleDateString(undefined, {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+          });
+        const list = document.getElementById("day-tasks");
+        list.replaceChildren();
+        for (const task of tasksByDay.get(dateKey(selectedDate)) || []) {
+          const item = document.createElement("li");
+          item.textContent = task;
+          list.append(item);
+        }
+        document.getElementById("empty-day").hidden =
+          list.childElementCount > 0;
+      }
+
+      const historyPanel = document.getElementById("history");
+      historyPanel.addEventListener("toggle", () => {
+        if (historyPanel.open) renderHistory();
+      });
+      window.addEventListener("storage", () => {
+        if (historyPanel.open) renderHistory();
+      });
 
       // Save task as you type
       taskInput.value = localStorage.getItem("my_task") || "";
@@ -259,7 +483,16 @@
       // 1. LIVE "TIME LEFT TODAY" BAR (7:00 AM to 11:00 PM)
       function updateDayBar() {
         const now = new Date();
-        const currentMins = now.getHours() * 60 + now.getMinutes();
+        const realMins = now.getHours() * 60 + now.getMinutes();
+
+        // Use the slider value if dragging, otherwise use real time
+        const currentMins = simulatedMins !== null ? simulatedMins : realMins;
+
+        // Keep the slider thumb synced to real time when in Live mode
+        if (simulatedMins === null) {
+          daySlider.value = currentMins;
+        }
+
         const startMins = 7 * 60; // 7:00 AM
         const endMins = 23 * 60; // 11:00 PM
         const totalMins = endMins - startMins;
@@ -275,7 +508,6 @@
         dayText.textContent = `${percent}% of your day left (${hours}h ${mins}m until 11:00 PM)`;
         barFill.style.width = percent + "%";
 
-        // Change color based on time left
         if (percent > 50) {
           barFill.style.background = "#10b981"; // Green
         } else if (percent > 20) {
@@ -285,6 +517,29 @@
         }
       }
 
+      // Helper to display minutes like "2:30 PM"
+      function formatClock(totalMins) {
+        const h24 = Math.floor(totalMins / 60);
+        const m = totalMins % 60;
+        const period = h24 >= 12 ? "PM" : "AM";
+        const h12 = h24 % 12 || 12;
+        return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+      }
+
+      // Fires continuously as you drag the slider
+      daySlider.addEventListener("input", () => {
+        simulatedMins = Number(daySlider.value);
+        sliderTime.textContent = formatClock(simulatedMins);
+        updateDayBar();
+      });
+
+      // Snaps back to the real clock
+      function resetToLive() {
+        simulatedMins = null;
+        sliderTime.textContent = "Live";
+        updateDayBar();
+      }
+
       updateDayBar();
       setInterval(updateDayBar, 1000);
 
@@ -292,8 +547,11 @@
       function showTime(sec) {
         const m = Math.floor(sec / 60);
         const s = sec % 60;
-        countdownEl.textContent =
+        const formatted =
           String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+
+        countdownEl.textContent = formatted;
+        document.title = `${formatted} — Focus`;
       }
 
       // 2. START 2-MINUTE IGNITION
@@ -313,6 +571,7 @@
           statusText.textContent =
             "2 minutes done! Keep going with a Pomodoro?";
           choiceButtons.style.display = "flex";
+          document.title = "Time's up! — Ignition + Pomodoro";
         });
       }
 
@@ -360,6 +619,7 @@
       // 5. STOP / LOG TASK
       function stopTask(result) {
         clearInterval(timerInterval);
+        document.title = "Ignition + Pomodoro";
 
         // Add to log
         const li = document.createElement("li");
@@ -368,6 +628,14 @@
 
         // Reset screen
         if (result === "Completed!") {
+          selectedDate = new Date();
+          const key =
+            completionPrefix +
+            dateKey(selectedDate) +
+            "/" +
+            crypto.randomUUID();
+          localStorage.setItem(key, taskInput.value.trim());
+          if (historyPanel.open) renderHistory();
           taskInput.value = "";
           localStorage.removeItem("my_task");
         }
