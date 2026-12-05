@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ignition + Pomodoro</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        font-family: Arial, sans-serif;
+      }
+
+      body {
+        background: #121212;
+        color: white;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        padding: 12px;
+        gap: 12px;
+      }
+
+      header,
+      main,
+      footer {
+        background: #1e1e1e;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 12px;
+      }
+
+      /* HEADER: Time Left Today */
+      header {
+        flex: 1;
+        display: flex;
+        align-items: center;
+      }
+
+      #timer {
+        width: 100%;
+      }
+
+      .bar-bg {
+        width: 100%;
+        height: 16px;
+        background: #333;
+        border-radius: 8px;
+        margin-top: 8px;
+        overflow: hidden;
+      }
+
+      #bar-fill {
+        height: 100%;
+        width: 100%;
+        background: #10b981; /* Green */
+      }
+
+      /* MAIN: Center Task & Timer */
+      main {
+        flex: 6;
+        display: flex;
+      }
+
+      .motivation {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 16px;
+        text-align: center;
+      }
+
+      .onething {
+        width: 100%;
+        max-width: 500px;
+      }
+
+      #task-input {
+        width: 100%;
+        padding: 14px;
+        font-size: 20px;
+        text-align: center;
+        background: #121212;
+        color: white;
+        border: 2px solid #444;
+        border-radius: 8px;
+        margin-top: 8px;
+      }
+
+      #countdown {
+        font-size: 64px;
+        font-weight: bold;
+        display: none;
+      }
+
+      #status-text {
+        font-size: 18px;
+        color: #aaa;
+      }
+
+      button {
+        padding: 12px 24px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        border: none;
+        border-radius: 8px;
+      }
+
+      #start {
+        background: #10b981;
+        color: black;
+        width: 240px;
+      }
+
+      .btn-group {
+        display: none;
+        gap: 10px;
+      }
+
+      .btn-pomo {
+        background: #f59e0b;
+        color: black;
+      }
+
+      .btn-stop {
+        background: #444;
+        color: white;
+      }
+
+      /* FOOTER: Demo Toggle & Log */
+      footer {
+        flex: 1.5;
+        display: flex;
+        gap: 12px;
+      }
+
+      .controls {
+        flex: 1;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 8px;
+      }
+
+      .task_log {
+        flex: 2;
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 8px;
+        overflow-y: auto;
+        font-size: 14px;
+      }
+
+      .task_log ul {
+        list-style: none;
+        margin-top: 6px;
+      }
+
+      .task_log li {
+        padding: 4px 0;
+        border-bottom: 1px solid #2a2a2a;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- HEADER -->
+    <header>
+      <div id="timer">
+        <div id="day-text">Calculating time left today...</div>
+        <div class="bar-bg">
+          <div id="bar-fill"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN -->
+    <main>
+      <div class="motivation">
+        <div class="onething">
+          <p id="status-text">What is the ONE thing you're avoiding today?</p>
+          <input
+            id="task-input"
+            type="text"
+            placeholder="Type your one task..."
+          />
+        </div>
+
+        <div id="countdown">02:00</div>
+
+        <!-- Step 1 Button -->
+        <button id="start" onclick="startIgnition()">Just 2 minutes</button>
+
+        <!-- Step 2 Buttons (After 2 mins finish) -->
+        <div class="btn-group" id="choice-buttons">
+          <button class="btn-pomo" onclick="startPomodoro()">
+            Start 25m Pomodoro
+          </button>
+          <button class="btn-stop" onclick="stopTask('Stopped guilt-free')">
+            Stop Guilt-Free
+          </button>
+        </div>
+
+        <!-- Step 3 Buttons (During Pomodoro / Break) -->
+        <div class="btn-group" id="pomo-buttons">
+          <button class="btn-pomo" onclick="stopTask('Completed!')">
+            Mark Done
+          </button>
+          <button class="btn-stop" onclick="stopTask('Stopped early')">
+            Stop
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer>
+      <div class="controls">
+        <button id="demo-btn" class="btn-stop" onclick="toggleDemo()">
+          5s Demo: OFF
+        </button>
+      </div>
+      <div class="task_log">
+        <strong>Task Log:</strong>
+        <ul id="log-list"></ul>
+      </div>
+    </footer>
+
+    <script>
+      // Grab HTML elements
+      const dayText = document.getElementById("day-text");
+      const barFill = document.getElementById("bar-fill");
+      const taskInput = document.getElementById("task-input");
+      const statusText = document.getElementById("status-text");
+      const countdownEl = document.getElementById("countdown");
+      const startBtn = document.getElementById("start");
+      const choiceButtons = document.getElementById("choice-buttons");
+      const pomoButtons = document.getElementById("pomo-buttons");
+      const demoBtn = document.getElementById("demo-btn");
+      const logList = document.getElementById("log-list");
+
+      let timerInterval = null;
+      let secondsLeft = 0;
+      let demoMode = false;
+
+      // Save task as you type
+      taskInput.value = localStorage.getItem("my_task") || "";
+      taskInput.addEventListener("input", () => {
+        localStorage.setItem("my_task", taskInput.value);
+      });
+
+      // 1. LIVE "TIME LEFT TODAY" BAR (7:00 AM to 11:00 PM)
+      function updateDayBar() {
+        const now = new Date();
+        const currentMins = now.getHours() * 60 + now.getMinutes();
+        const startMins = 7 * 60; // 7:00 AM
+        const endMins = 23 * 60; // 11:00 PM
+        const totalMins = endMins - startMins;
+
+        let minsLeft = endMins - currentMins;
+        if (minsLeft < 0) minsLeft = 0;
+        if (minsLeft > totalMins) minsLeft = totalMins;
+
+        const percent = Math.round((minsLeft / totalMins) * 100);
+        const hours = Math.floor(minsLeft / 60);
+        const mins = minsLeft % 60;
+
+        dayText.textContent = `${percent}% of your day left (${hours}h ${mins}m until 11:00 PM)`;
+        barFill.style.width = percent + "%";
+
+        // Change color based on time left
+        if (percent > 50) {
+          barFill.style.background = "#10b981"; // Green
+        } else if (percent > 20) {
+          barFill.style.background = "#f59e0b"; // Orange
+        } else {
+          barFill.style.background = "#ef4444"; // Red
+        }
+      }
+
+      updateDayBar();
+      setInterval(updateDayBar, 1000);
+
+      // Helper to format MM:SS
+      function showTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        countdownEl.textContent =
+          String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      }
+
+      // 2. START 2-MINUTE IGNITION
+      function startIgnition() {
+        if (taskInput.value.trim() === "") {
+          alert("Type a task first!");
+          return;
+        }
+
+        secondsLeft = demoMode ? 5 : 120; // 5s in demo, 2 mins normally
+        statusText.textContent = "Ignition Mode: Just do 2 minutes!";
+        taskInput.disabled = true;
+        startBtn.style.display = "none";
+        countdownEl.style.display = "block";
+
+        runTimer(() => {
+          statusText.textContent =
+            "2 minutes done! Keep going with a Pomodoro?";
+          choiceButtons.style.display = "flex";
+        });
+      }
+
+      // 3. START 25-MINUTE POMODORO
+      function startPomodoro() {
+        secondsLeft = demoMode ? 5 : 25 * 60; // 5s in demo, 25 mins normally
+        statusText.textContent = "Pomodoro Focus (25 mins)";
+        choiceButtons.style.display = "none";
+        pomoButtons.style.display = "flex";
+
+        runTimer(() => {
+          startBreak();
+        });
+      }
+
+      // 4. START 5-MINUTE BREAK
+      function startBreak() {
+        secondsLeft = demoMode ? 5 : 5 * 60; // 5s in demo, 5 mins normally
+        statusText.textContent =
+          "Break Time! (5 mins) — Step away from the screen";
+
+        runTimer(() => {
+          statusText.textContent = "Break over! Ready for another Pomodoro?";
+          pomoButtons.style.display = "none";
+          choiceButtons.style.display = "flex";
+        });
+      }
+
+      // Shared countdown function
+      function runTimer(onFinish) {
+        clearInterval(timerInterval);
+        showTime(secondsLeft);
+
+        timerInterval = setInterval(() => {
+          secondsLeft--;
+          showTime(secondsLeft);
+
+          if (secondsLeft <= 0) {
+            clearInterval(timerInterval);
+            onFinish();
+          }
+        }, 1000);
+      }
+
+      // 5. STOP / LOG TASK
+      function stopTask(result) {
+        clearInterval(timerInterval);
+
+        // Add to log
+        const li = document.createElement("li");
+        li.textContent = `${taskInput.value} — ${result}`;
+        logList.prepend(li);
+
+        // Reset screen
+        if (result === "Completed!") {
+          taskInput.value = "";
+          localStorage.removeItem("my_task");
+        }
+
+        taskInput.disabled = false;
+        countdownEl.style.display = "none";
+        choiceButtons.style.display = "none";
+        pomoButtons.style.display = "none";
+        startBtn.style.display = "inline-block";
+        statusText.textContent = "What is the ONE thing you're avoiding today?";
+      }
+
+      // 6. DEMO TOGGLE (Makes every timer 5 seconds for judges)
+      function toggleDemo() {
+        demoMode = !demoMode;
+        demoBtn.textContent = demoMode ? "5s Demo: ON" : "5s Demo: OFF";
+        demoBtn.style.background = demoMode ? "#10b981" : "#444";
+        demoBtn.style.color = demoMode ? "black" : "white";
+      }
+    </script>
+  </body>
+</html>
