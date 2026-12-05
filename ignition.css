@@ -103,11 +103,11 @@ body.dark .card {
 }
 
 .focus-card {
-  background: linear-gradient(135deg, #fffcfa, #f6edf2);
+  background-color: #f6edf2;
 }
 
 body.dark .focus-card {
-  background: linear-gradient(135deg, #19151e, #2b1e30);
+  background-color: #2b1e30;
 }
 
 .eyebrow {
@@ -309,7 +309,7 @@ body.dark .bar-bg {
 }
 
 .motivation {
-  background: linear-gradient(135deg, #2b1f38, #5a3456);
+  background-color: #2b1f38;
   color: #ffffff;
   border-radius: 12px;
   padding: 32px;
