@@ -23,9 +23,7 @@
       </div>
     </details>
     <nav class="site-nav" aria-label="Main navigation">
-      <a class="brand" href="#home"
-        >Ignition</a
-      >
+      <a class="brand" href="#home">Ignition</a>
       <div class="nav-links">
         <a id="home-link" href="#home">Overview</a>
         <a id="focus-link" href="#focus">Focus</a
@@ -54,7 +52,8 @@
           <h2 id="hero-title">Start with<br />two minutes.</h2>
           <p>Pick one thing you've been putting off.</p>
           <a class="primary" href="#focus"
-            ><span id="home-timer-action">Open focus timer</span> <span aria-hidden="true">→</span></a
+            ><span id="home-timer-action">Open focus timer</span>
+            <span aria-hidden="true">→</span></a
           >
         </div>
       </section>
@@ -76,12 +75,31 @@
     <main id="stats" class="extra-page" hidden>
       <h1>Statistics</h1>
       <p id="stats-owner"></p>
-      <section class="recent-stats"><div class="graph-heading"><h2>Activity</h2>
-        <label>View <select id="graph-view"><option value="bars">Weekly bars</option><option value="line7">7-day trend</option><option value="line30">30-day trend</option></select></label></div>
-        <div class="chart-key"><span><i class="chart-tasks"></i> Tasks</span><span><i class="chart-habits"></i> Habit check-ins</span></div>
-        <p class="chart-guide" id="bar-guide">Below each bar: habits completed / scheduled.</p>
-        <div id="weekly-activity" class="weekly-activity"></div><div id="trend-graph" hidden></div><p id="weekly-caption"></p></section>
-      <h2 class="stats-subheading">All time</h2><div class="metric-grid" id="metrics"></div>
+      <section class="recent-stats">
+        <div class="graph-heading">
+          <h2>Activity</h2>
+          <label
+            >View
+            <select id="graph-view">
+              <option value="bars">Weekly bars</option>
+              <option value="line7">7-day trend</option>
+              <option value="line30">30-day trend</option>
+            </select></label
+          >
+        </div>
+        <div class="chart-key">
+          <span><i class="chart-tasks"></i> Tasks</span
+          ><span><i class="chart-habits"></i> Habit check-ins</span>
+        </div>
+        <p class="chart-guide" id="bar-guide">
+          Below each bar: habits completed / scheduled.
+        </p>
+        <div id="weekly-activity" class="weekly-activity"></div>
+        <div id="trend-graph" hidden></div>
+        <p id="weekly-caption"></p>
+      </section>
+      <h2 class="stats-subheading">All time</h2>
+      <div class="metric-grid" id="metrics"></div>
     </main>
     <main id="account" class="extra-page" hidden>
       <h1>Account</h1>
@@ -140,9 +158,14 @@
       <div class="focus-layout">
         <main>
           <div class="motivation">
-            <div class="landscape focus-art" aria-hidden="true"><i class="sun"></i><i class="ridge far"></i><i class="ridge near"></i><i class="ridge front"></i></div>
+            <div class="landscape focus-art" aria-hidden="true">
+              <i class="sun"></i><i class="ridge far"></i
+              ><i class="ridge near"></i><i class="ridge front"></i>
+            </div>
             <button id="screen-toggle" hidden>Exit full screen</button>
-            <div id="countdown" role="timer" aria-label="Focus countdown">02:00</div>
+            <div id="countdown" role="timer" aria-label="Focus countdown">
+              02:00
+            </div>
             <div class="onething">
               <p class="eyebrow">Focus session</p>
               <p id="status-text" aria-live="polite">
@@ -157,7 +180,10 @@
               />
             </div>
 
-            <details class="task-options"><summary>Task colour</summary><div id="task-style" class="style-picker"></div></details>
+            <details class="task-options">
+              <summary>Task colour</summary>
+              <div id="task-style" class="style-picker"></div>
+            </details>
 
             <!-- Step 1 Button -->
             <button id="start" onclick="startIgnition()">
@@ -190,20 +216,22 @@
         </main>
       </div>
       <div class="focus-drawers">
-        <details class="habits drawer"><summary>Habit tracker <small id="habit-overview"></small></summary>
-          <details class="habit-create"><summary>Add a habit</summary>
-          <form id="habit-form">
-            <input
-              id="habit-name"
-              aria-label="New habit name"
-              placeholder="e.g. Read 10 pages"
-              maxlength="100"
-              required
-            />
-            <div id="habit-style" class="style-picker"></div>
-            <button>Add habit</button>
-            <fieldset id="new-schedule"><legend>Repeat on</legend></fieldset>
-          </form>
+        <details class="habits drawer">
+          <summary>Habit tracker <small id="habit-overview"></small></summary>
+          <details class="habit-create">
+            <summary>Add a habit</summary>
+            <form id="habit-form">
+              <input
+                id="habit-name"
+                aria-label="New habit name"
+                placeholder="e.g. Read 10 pages"
+                maxlength="100"
+                required
+              />
+              <div id="habit-style" class="style-picker"></div>
+              <button>Add habit</button>
+              <fieldset id="new-schedule"><legend>Repeat on</legend></fieldset>
+            </form>
           </details>
           <div class="week-nav">
             <button id="prev-week" aria-label="Previous week">‹</button>
@@ -227,7 +255,8 @@
           <p id="no-habits">Add a habit to start checking off days.</p>
           <div id="habit-list"></div>
         </details>
-        <details class="drawer timer-tools"><summary>Timer settings</summary>
+        <details class="drawer timer-tools">
+          <summary>Timer settings</summary>
           <div class="slider-row">
             <label for="day-slider">
               Simulate Time: <strong id="slider-time">Live</strong>
@@ -531,8 +560,9 @@
             localStorage.getItem("ignition.theme") ||
             (systemTheme.matches ? "dark" : "light");
           document.documentElement.dataset.theme = theme;
-          themeButton.textContent = theme === "dark" ? "Light mode" : "Dark mode";
-          themeButton.setAttribute("aria-label",themeButton.textContent);
+          themeButton.textContent =
+            theme === "dark" ? "Light mode" : "Dark mode";
+          themeButton.setAttribute("aria-label", themeButton.textContent);
           themeButton.removeAttribute("aria-pressed");
           themeButton.title =
             theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
@@ -603,20 +633,32 @@
             return;
           }
 
-          if (activity.getItem(timerKey)) { syncTimer(); return; }
-          saveTimer({id:crypto.randomUUID(), task:taskInput.value.trim(), mode:"ignition", demo:demoMode,
-            endsAt:Date.now() + (demoMode ? 5 : 120)*1000});
+          if (activity.getItem(timerKey)) {
+            syncTimer();
+            return;
+          }
+          saveTimer({
+            id: crypto.randomUUID(),
+            task: taskInput.value.trim(),
+            mode: "ignition",
+            demo: demoMode,
+            endsAt: Date.now() + (demoMode ? 5 : 120) * 1000,
+          });
           openFocusScreen();
         }
 
         function saveTimer(next) {
-          activity.setItem(timerKey,JSON.stringify(next));
+          activity.setItem(timerKey, JSON.stringify(next));
           syncTimer();
         }
         function startPomodoro() {
           if (!session) return;
-          saveTimer({...session, mode:"pomodoro", demo:demoMode,
-            endsAt:Date.now() + (demoMode ? 5 : 1500)*1000});
+          saveTimer({
+            ...session,
+            mode: "pomodoro",
+            demo: demoMode,
+            endsAt: Date.now() + (demoMode ? 5 : 1500) * 1000,
+          });
           openFocusScreen();
         }
         function syncTimer() {
@@ -625,7 +667,7 @@
           session = stored ? JSON.parse(stored) : null;
           if (session) {
             demoMode = session.demo;
-            demoBtn.setAttribute("aria-pressed",String(demoMode));
+            demoBtn.setAttribute("aria-pressed", String(demoMode));
             taskInput.value = session.task;
           } else if (previous) {
             closeFocusScreen();
@@ -635,37 +677,56 @@
           drawTimer();
         }
         function drawTimer() {
-          let phase = "idle", left = demoMode ? 5 : 120;
+          let phase = "idle",
+            left = demoMode ? 5 : 120;
           if (session) {
-            const remaining = Math.ceil((session.endsAt-Date.now())/1000);
-            if (remaining > 0) { phase=session.mode; left=remaining; }
-            else if (session.mode === "ignition") { phase="choice"; left=0; }
-            else {
-              left=Math.max(0, remaining+(session.demo ? 5 : 300));
-              phase=left ? "break" : "finished";
+            const remaining = Math.ceil((session.endsAt - Date.now()) / 1000);
+            if (remaining > 0) {
+              phase = session.mode;
+              left = remaining;
+            } else if (session.mode === "ignition") {
+              phase = "choice";
+              left = 0;
+            } else {
+              left = Math.max(0, remaining + (session.demo ? 5 : 300));
+              phase = left ? "break" : "finished";
             }
           }
           if (session) showTime(left);
           if (phase === displayedPhase) return;
-          displayedPhase=phase;
-          byId("home-timer-action").textContent=session ? "Return to session" : "Open focus timer";
-          taskInput.disabled=Boolean(session);
-          screenToggle.hidden=!session;
-          if (session && !focusScreen.open) screenToggle.textContent="Full screen";
-          demoBtn.disabled=Boolean(session);
-          startBtn.style.display=session ? "none" : "inline-block";
-          choiceButtons.style.display=["choice","finished"].includes(phase) ? "flex" : "none";
-          pomoButtons.style.display=["pomodoro","break"].includes(phase) ? "flex" : "none";
-          statusText.textContent={
-            idle:"What's one thing you want to start?", ignition:"Two minutes on one task.",
-            choice:"Ready for a Pomodoro?", pomodoro:"Focus time", break:"Time for a break.",
-            finished:"Break over. Ready for another session?"
+          displayedPhase = phase;
+          byId("home-timer-action").textContent = session
+            ? "Return to session"
+            : "Open focus timer";
+          taskInput.disabled = Boolean(session);
+          screenToggle.hidden = !session;
+          if (session && !focusScreen.open)
+            screenToggle.textContent = "Full screen";
+          demoBtn.disabled = Boolean(session);
+          startBtn.style.display = session ? "none" : "inline-block";
+          choiceButtons.style.display = ["choice", "finished"].includes(phase)
+            ? "flex"
+            : "none";
+          pomoButtons.style.display = ["pomodoro", "break"].includes(phase)
+            ? "flex"
+            : "none";
+          statusText.textContent = {
+            idle: "What's one thing you want to start?",
+            ignition: "Two minutes on one task.",
+            choice: "Ready for a Pomodoro?",
+            pomodoro: "Focus time",
+            break: "Time for a break.",
+            finished: "Break over. Ready for another session?",
           }[phase];
           if (!session) {
-            countdownEl.textContent=demoMode ? "00:05" : "02:00";
-            document.title="Ignition + Pomodoro";
+            countdownEl.textContent = demoMode ? "00:05" : "02:00";
+            document.title = "Ignition + Pomodoro";
           }
-          if (["choice","finished"].includes(phase) && focusScreen.open && !byId("scratchpad").contains(document.activeElement))
+          if (
+            ["choice", "finished"].includes(phase) &&
+            focusScreen.open &&
+            !byId("scratchpad").contains(document.activeElement)
+          )
             choiceButtons.querySelector("button").focus();
         }
 
@@ -685,10 +746,7 @@
             celebrate();
             selectedDate = new Date();
             const key =
-              completionPrefix +
-              dateKey(selectedDate) +
-              "/" +
-              session.id;
+              completionPrefix + dateKey(selectedDate) + "/" + session.id;
             activity.setItem(key, session.task);
             activity.setItem(
               "style/" + key,
@@ -707,7 +765,8 @@
         // 6. DEMO TOGGLE (Makes every timer 5 seconds for judges)
         function toggleDemo() {
           demoMode = !demoMode;
-          if (!taskInput.disabled) countdownEl.textContent = demoMode ? "00:05" : "02:00";
+          if (!taskInput.disabled)
+            countdownEl.textContent = demoMode ? "00:05" : "02:00";
           demoBtn.setAttribute("aria-pressed", String(demoMode));
         }
         const habitPrefix = "ignition.habit.";
@@ -732,13 +791,23 @@
         function updateTodayHabits() {
           const today = dateKey(new Date());
           const day = dayNumber(today);
-          const due = activity.keys().filter(key => {
+          const due = activity.keys().filter((key) => {
             if (!key.startsWith(habitPrefix)) return false;
             const style = styleOf(key);
-            return (!style.since || dayNumber(style.since) <= day) && scheduledOn(style,day);
+            return (
+              (!style.since || dayNumber(style.since) <= day) &&
+              scheduledOn(style, day)
+            );
           });
-          const done = due.filter(key => activity.getItem(checkPrefix + key.slice(habitPrefix.length) + "/" + today) === "1");
-          byId("habit-overview").textContent = due.length ? done.length + " of " + due.length + " today" : "None due today";
+          const done = due.filter(
+            (key) =>
+              activity.getItem(
+                checkPrefix + key.slice(habitPrefix.length) + "/" + today,
+              ) === "1",
+          );
+          byId("habit-overview").textContent = due.length
+            ? done.length + " of " + due.length + " today"
+            : "None due today";
         }
         function renderHabits() {
           const today = new Date();
@@ -990,18 +1059,25 @@
           resetToLive,
           toggleDemo,
         });
-        byId("graph-view").addEventListener("change",renderStats);
+        byId("graph-view").addEventListener("change", renderStats);
         setupPickers();
         syncTimer();
-        setInterval(() => { if (session) drawTimer(); },250);
-        document.addEventListener("visibilitychange", () => { if (!document.hidden) syncTimer(); });
-        window.addEventListener("pageshow",syncTimer);
+        setInterval(() => {
+          if (session) drawTimer();
+        }, 250);
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) syncTimer();
+        });
+        window.addEventListener("pageshow", syncTimer);
         weekdayPicker(byId("new-schedule"), allWeekdays);
         setupScratchpad();
         setupAccount();
         navigate();
         window.addEventListener("activity-refresh", () => {
-          if ((activity.getItem(timerKey)||"null") !== JSON.stringify(session)) syncTimer();
+          if (
+            (activity.getItem(timerKey) || "null") !== JSON.stringify(session)
+          )
+            syncTimer();
           renderHabits();
           renderHome();
           if (historyPanel.open) renderHistory();
@@ -1015,3 +1091,4 @@
     </script>
   </body>
 </html>
+g
