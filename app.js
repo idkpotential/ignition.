@@ -1,297 +1,807 @@
-"use strict";
-const byId = id => document.getElementById(id);
-const el = (tag, props, ...kids) => {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (k === "text") n.textContent = v;
-    else if (k === "class") n.className = v;
-    else if (k.startsWith("on") || (k in n && !k.includes("-"))) n[k] = v;
-    else n.setAttribute(k, v);
-  }
-  n.append(...kids); return n;
-};
-const habitPfx = "ignition.habit.", archPfx = "ignition.archivedHabit.", itemPfx = "ignition.planItem/";
-const donePfx = "ignition.completed.", checkPfx = "ignition.habitCheck.", timerKey = "ignition.activeTimer";
-const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const activity = (() => {
-  const mem = new Map(); let store = null;
-  try { localStorage.setItem("_ig", "1"); localStorage.removeItem("_ig"); store = localStorage; } catch {}
-  return {
-    keys: () => store ? Object.keys(store) : [...mem.keys()],
-    getItem: k => store ? store.getItem(k) : (mem.get(k) ?? null),
-    setItem: (k, v) => store ? store.setItem(k, String(v)) : mem.set(k, String(v)),
-    removeItem: k => store ? store.removeItem(k) : mem.delete(k)
-  };
-})();
-const dateKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-const dayNum = k => { const [y, m, d] = k.split("-").map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
-const todayNum = () => dayNum(dateKey(new Date()));
-const isoDay = d => new Date(d * 86400000).toISOString().slice(0, 10);
-const activeHabits = () => activity.keys().filter(k => k.startsWith(habitPfx) && !activity.getItem(archPfx + k.slice(15)));
-function streakOf(checks, today) {
-  let cur = 0, best = 0, prev;
-  for (const d of [...checks].filter(d => d <= today).sort((a, b) => a - b)) {
-    if (prev !== undefined && d - prev > 1) cur = 0;
-    best = Math.max(best, ++cur); prev = d;
-  }
-  return { cur: prev !== undefined && today - prev > 1 ? 0 : cur, best };
+let tasks = [];
+let completedTasks = [];
+let habits = [];
+let logs = [];
+let selectedMinutes = 2;
+let selectedTaskId = "";
+let demoMode = false;
+let timerInterval = null;
+let currentMode = "idle";
+let secondsLeft = 120;
+let activeTaskName = "";
+let activeTaskId = "";
+let weekOffset = 0;
+let historyDate = new Date();
+let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function save(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {}
 }
-function readTasks() {
-  const items = [], completed = new Set();
-  for (const k of activity.keys()) {
-    if (k.startsWith(donePfx)) completed.add(k.split("/")[1]);
-    if (k.startsWith(itemPfx)) { const i = JSON.parse(activity.getItem(k) || "null"); if (i?.kind === "task") items.push(i); }
+
+function load(key, fallback) {
+  try {
+    let raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    return fallback;
   }
-  return { items, completed };
 }
-function celebrate(anchor) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const r = anchor?.getBoundingClientRect(), pal = ["#aa83e6", "#ee966e", "#55ae91", "#609fd8", "#da739c", "#e2a82d"];
-  const burst = el("div", { class: "confetti", "aria-hidden": "true", style: `left:${r ? r.left + r.width / 2 + "px" : "50%"};top:${r ? r.top + "px" : "42%"}` });
-  for (let i = 0; i < 18; i++) {
-    const f = el("i", { style: `background:${pal[i % pal.length]};--x:${(Math.random() - .5) * 240}px;--y:${-30 - Math.random() * 100}px;--turn:${Math.random() * 360}deg` });
-    burst.append(f);
-  }
-  document.body.append(burst); setTimeout(() => burst.remove(), 950);
+
+function toDateStr(date) {
+  let y = date.getFullYear();
+  let m = date.getMonth() + 1;
+  let d = date.getDate();
+  let mStr = m < 10 ? "0" + m : "" + m;
+  let dStr = d < 10 ? "0" + d : "" + d;
+  return y + "-" + mStr + "-" + dStr;
 }
-(() => {
-  const dayText = byId("day-text"), barFill = byId("bar-fill"), taskInput = byId("task-input"), statusText = byId("status-text");
-  const countdownEl = byId("countdown"), startBtn = byId("start"), choiceBtns = byId("choice-buttons"), pomoBtns = byId("pomo-buttons");
-  const demoBtn = byId("demo-btn"), logList = byId("log-list"), home = byId("home"), username = byId("username");
-  const dashTask = byId("dashboard-task"), themeBtn = byId("theme-toggle"), focusScreen = byId("focus-screen");
-  const timerPanel = document.querySelector(".motivation"), timerSlot = timerPanel.parentElement, screenToggle = byId("screen-toggle");
-  const habitName = byId("habit-name"), queueDate = byId("queue-date");
-  let session = null, shownPhase = "", demoMode = false, selDate = new Date(), weekOffset = 0, shownToday, selMins = 2, dashTaskId, ownsFS = false;
-  queueDate.value = isoDay(todayNum());
-  const readProfiles = () => {
-    const days = new Map(), get = d => (days.has(d) ? days : days.set(d, { tasks: [], habits: [] })).get(d);
-    for (const k of activity.keys()) {
-      if (k.startsWith(donePfx)) get(k.slice(19).split("/")[0]).tasks.push(activity.getItem(k));
-      else if (k.startsWith(checkPfx) && activity.getItem(k) === "1") {
-        const [id, d] = k.slice(20).split("/"), name = activity.getItem(habitPfx + id);
-        if (name && d) get(d).habits.push(name);
-      }
+
+function todayStr() {
+  return toDateStr(new Date());
+}
+
+function formatTime(totalSeconds) {
+  let mins = Math.floor(totalSeconds / 60);
+  let secs = totalSeconds % 60;
+  let mStr = mins < 10 ? "0" + mins : "" + mins;
+  let sStr = secs < 10 ? "0" + secs : "" + secs;
+  return mStr + ":" + sStr;
+}
+
+function toggleTheme() {
+  document.body.classList.toggle("dark");
+  let isDark = document.body.classList.contains("dark");
+  document.getElementById("theme-toggle").textContent = isDark ? "☼" : "☾";
+  save("ig_dark", isDark);
+}
+
+function updateDayBar() {
+  let now = new Date();
+  let minsNow = now.getHours() * 60 + now.getMinutes();
+  let minsLeft = 23 * 60 - minsNow;
+  if (minsLeft < 0) minsLeft = 0;
+  if (minsLeft > 960) minsLeft = 960;
+
+  let percent = Math.round((minsLeft / 960) * 100);
+  let hours = Math.floor(minsLeft / 60);
+  let mins = minsLeft % 60;
+
+  document.getElementById("day-text").textContent =
+    percent + "% of your day left (" + hours + "h " + mins + "m until 11:00 PM)";
+
+  let bar = document.getElementById("bar-fill");
+  bar.style.width = percent + "%";
+  if (percent > 50) bar.style.backgroundColor = "#10b981";
+  else if (percent > 20) bar.style.backgroundColor = "#f59e0b";
+  else bar.style.backgroundColor = "#ef4444";
+}
+
+function pickDuration(mins) {
+  selectedMinutes = mins;
+  document.getElementById("pill-2").className = mins === 2 ? "pill active" : "pill";
+  document.getElementById("pill-15").className = mins === 15 ? "pill active" : "pill";
+  document.getElementById("pill-25").className = mins === 25 ? "pill active" : "pill";
+}
+
+function startFromOverview(event) {
+  event.preventDefault();
+  if (currentMode !== "idle") {
+    location.hash = "#focus";
+    return;
+  }
+  let input = document.getElementById("dashboard-task");
+  let name = input.value.trim();
+  if (name === "") return;
+
+  document.getElementById("task-input").value = name;
+  location.hash = "#focus";
+  startIgnition(selectedTaskId, selectedMinutes);
+  selectedTaskId = "";
+}
+
+function toggleDemo() {
+  if (currentMode !== "idle") return;
+  demoMode = !demoMode;
+  let btn = document.getElementById("demo-btn");
+  btn.textContent = demoMode ? "5-second demo: ON" : "5-second demo: OFF";
+  btn.className = demoMode ? "active-btn" : "";
+  secondsLeft = demoMode ? 5 : 120;
+  updateTimerUI();
+}
+
+function toggleFullscreen() {
+  let box = document.getElementById("timer-box");
+  box.classList.toggle("fullscreen");
+  let isFS = box.classList.contains("fullscreen");
+  document.getElementById("screen-toggle").textContent = isFS ? "Exit full screen" : "Full screen";
+}
+
+function updateTimerUI() {
+  let timeText = formatTime(secondsLeft);
+  document.getElementById("countdown").textContent = timeText;
+  document.title = currentMode === "idle" ? "Ignition + Pomodoro" : timeText + " — Focus";
+
+  let isRunning = currentMode !== "idle";
+  document.getElementById("home-timer-action").textContent = isRunning ? "Return to session" : "Start focus";
+  document.getElementById("task-input").disabled = isRunning;
+  document.getElementById("dashboard-task").disabled = isRunning;
+  document.getElementById("demo-btn").disabled = isRunning;
+  document.getElementById("screen-toggle").style.display = isRunning ? "inline-block" : "none";
+
+  document.getElementById("start").textContent = demoMode ? "Start 5 seconds →" : "Start 2 minutes →";
+  document.getElementById("pomo-start-btn").textContent = demoMode ? "Start 5-second Pomodoro" : "Start 25m Pomodoro";
+
+  document.getElementById("start-buttons").style.display = currentMode === "idle" ? "flex" : "none";
+  document.getElementById("choice-buttons").style.display = (currentMode === "choice" || currentMode === "finished") ? "flex" : "none";
+  document.getElementById("pomo-buttons").style.display = (currentMode === "ignition" || currentMode === "pomodoro" || currentMode === "break") ? "flex" : "none";
+}
+
+function startIgnition(taskId, mins) {
+  let input = document.getElementById("task-input");
+  let error = document.getElementById("task-error");
+  let name = input.value.trim();
+
+  if (name === "") {
+    error.textContent = "Enter a task to start your session.";
+    return;
+  }
+
+  error.textContent = "";
+  activeTaskName = name;
+  activeTaskId = taskId || "";
+
+  if (mins && mins > 2) {
+    currentMode = "pomodoro";
+    secondsLeft = demoMode ? 5 : mins * 60;
+    document.getElementById("status-text").textContent = "Focus time";
+  } else {
+    currentMode = "ignition";
+    secondsLeft = demoMode ? 5 : 120;
+    document.getElementById("status-text").textContent = demoMode ? "Five seconds on one task." : "Two minutes on one task.";
+  }
+
+  updateTimerUI();
+  clearInterval(timerInterval);
+  timerInterval = setInterval(tickTimer, 1000);
+}
+
+function startPomodoro() {
+  currentMode = "pomodoro";
+  secondsLeft = demoMode ? 5 : 25 * 60;
+  document.getElementById("status-text").textContent = "Focus time";
+  updateTimerUI();
+
+  clearInterval(timerInterval);
+  timerInterval = setInterval(tickTimer, 1000);
+}
+
+function tickTimer() {
+  secondsLeft = secondsLeft - 1;
+  if (secondsLeft < 0) secondsLeft = 0;
+
+  if (secondsLeft === 0) {
+    clearInterval(timerInterval);
+    if (currentMode === "ignition") {
+      currentMode = "choice";
+      document.getElementById("status-text").textContent = "Ready for a Pomodoro?";
+    } else if (currentMode === "pomodoro") {
+      currentMode = "break";
+      secondsLeft = demoMode ? 5 : 5 * 60;
+      document.getElementById("status-text").textContent = "Time for a break.";
+      timerInterval = setInterval(tickTimer, 1000);
+    } else if (currentMode === "break") {
+      currentMode = "finished";
+      document.getElementById("status-text").textContent = "Break over. Ready for another?";
     }
-    return days;
-  };
-  const renderTheme = () => {
-    const dark = (activity.getItem("ignition.theme") || "dark") === "dark";
-    document.documentElement.dataset.theme = dark ? "dark" : "light"; themeBtn.textContent = dark ? "☼" : "☾";
-  };
-  themeBtn.onclick = () => { activity.setItem("ignition.theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark"); renderTheme(); };
-  renderTheme();
-  const updateDayBar = () => {
-    const now = new Date(), left = Math.max(0, Math.min(960, 1380 - (now.getHours() * 60 + now.getMinutes()))), pct = Math.round(left / 9.6);
-    dayText.textContent = `${pct}% of your day left (${Math.floor(left / 60)}h ${left % 60}m until 11:00 PM)`;
-    barFill.style.width = pct + "%"; barFill.style.background = pct > 50 ? "#10b981" : pct > 20 ? "#f59e0b" : "#ef4444";
-  };
-  updateDayBar(); setInterval(updateDayBar, 1000);
-  const leaveFS = () => { if (ownsFS && document.fullscreenElement) document.exitFullscreen().catch(() => {}); ownsFS = false; };
-  const openFS = () => {
-    if (focusScreen.open) return;
-    focusScreen.append(timerPanel, byId("scratchpad")); screenToggle.hidden = false; screenToggle.textContent = "Exit full screen";
-    focusScreen.showModal(); screenToggle.focus();
-    if (!document.fullscreenElement && document.fullscreenEnabled) document.documentElement.requestFullscreen().then(() => { ownsFS = true; if (!focusScreen.open) leaveFS(); }).catch(() => {});
-  };
-  const closeFS = () => {
-    if (!focusScreen.open) return;
-    focusScreen.close(); document.body.append(byId("scratchpad")); timerSlot.append(timerPanel);
-    leaveFS(); screenToggle.textContent = "Full screen"; screenToggle.focus();
-  };
-  screenToggle.onclick = () => focusScreen.open ? closeFS() : openFS();
-  focusScreen.oncancel = e => { e.preventDefault(); closeFS(); };
-  document.addEventListener("fullscreenchange", () => { if (ownsFS && !document.fullscreenElement) closeFS(); });
-  const saveTimer = next => { activity.setItem(timerKey, JSON.stringify(next)); syncTimer(); };
-  function startIgnition(plannedTask, mins) {
-    if (!taskInput.value.trim()) { taskInput.setCustomValidity("Enter a task to start."); taskInput.reportValidity(); return; }
-    if (activity.getItem(timerKey)) { syncTimer(); return; }
-    saveTimer({ id: crypto.randomUUID(), task: taskInput.value.trim(), plannedTask, mode: mins > 2 ? "pomodoro" : "ignition",
-      demo: mins ? false : demoMode, endsAt: Date.now() + (mins ? mins * 60 : demoMode ? 5 : 120) * 1000 });
-    openFS();
   }
-  function startPomodoro() {
-    if (!session) return;
-    saveTimer({ ...session, mode: "pomodoro", demo: demoMode, endsAt: Date.now() + (demoMode ? 5 : 1500) * 1000 }); openFS();
+
+  updateTimerUI();
+}
+
+function stopTask(result) {
+  clearInterval(timerInterval);
+  document.getElementById("timer-box").classList.remove("fullscreen");
+  document.getElementById("screen-toggle").textContent = "Full screen";
+
+  if (activeTaskName !== "") {
+    logs.unshift(activeTaskName + " — " + result);
+    save("ig_logs", logs);
+    renderLogs();
   }
-  function syncTimer() {
-    const prev = session; session = JSON.parse(activity.getItem(timerKey) || "null");
-    if (session) { demoMode = session.demo; taskInput.value = session.task; }
-    else if (prev) { closeFS(); taskInput.value = activity.getItem("my_task") || ""; }
-    shownPhase = ""; drawTimer(); if (prev?.id !== session?.id) renderQueue();
-  }
-  function drawTimer() {
-    let phase = "idle", left = demoMode ? 5 : 120;
-    if (session) {
-      const rem = Math.ceil((session.endsAt - Date.now()) / 1000);
-      if (rem > 0) { phase = session.mode; left = rem; }
-      else if (session.mode === "ignition") { phase = "choice"; left = 0; }
-      else { left = Math.max(0, rem + (session.demo ? 5 : 300)); phase = left ? "break" : "finished"; }
-      const txt = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-      countdownEl.textContent = txt; document.title = `${txt} — Focus`;
+
+  if (result === "Completed!") {
+    completedTasks.push({ date: todayStr(), name: activeTaskName, taskId: activeTaskId });
+    save("ig_completed", completedTasks);
+    for (let i = 0; i < tasks.length; i++) {
+      if (tasks[i].id === activeTaskId) tasks[i].done = true;
     }
-    if (phase === shownPhase) return;
-    shownPhase = phase;
-    byId("home-timer-action").textContent = session ? "Return to session" : "Start focus";
-    dashTask.disabled = taskInput.disabled = demoBtn.disabled = Boolean(session);
-    if (session) dashTask.value = session.task;
-    for (const p of byId("duration-pills").children) p.disabled = Boolean(session);
-    screenToggle.hidden = !session; if (session && !focusScreen.open) screenToggle.textContent = "Full screen";
-    startBtn.style.display = session ? "none" : "inline-flex";
-    startBtn.textContent = demoMode ? "Start 5 seconds →" : "Start 2 minutes →";
-    demoBtn.setAttribute("aria-pressed", String(demoMode));
-    choiceBtns.querySelector("button").textContent = demoMode ? "Start 5-second Pomodoro" : "Start 25m Pomodoro";
-    choiceBtns.style.display = ["choice", "finished"].includes(phase) ? "flex" : "none";
-    pomoBtns.style.display = ["pomodoro", "break"].includes(phase) ? "flex" : "none";
-    statusText.textContent = { idle: "What's one thing you want to start?", ignition: demoMode ? "Five seconds on one task." : "Two minutes on one task.",
-      choice: "Ready for a Pomodoro?", pomodoro: "Focus time", break: "Time for a break.", finished: "Break over. Ready for another?" }[phase];
-    if (!session) { countdownEl.textContent = demoMode ? "00:05" : "02:00"; document.title = "Ignition + Pomodoro"; }
+    save("ig_tasks", tasks);
+    document.getElementById("task-input").value = "";
   }
-  function stopTask(result) {
-    if (!session) return;
-    closeFS(); document.title = "Ignition + Pomodoro";
-    logList.prepend(el("li", { text: `${taskInput.value} — ${result}` }));
-    if (result === "Completed!") {
-      celebrate(); selDate = new Date();
-      activity.setItem(`${donePfx}${dateKey(selDate)}/${session.plannedTask || session.id}`, session.task);
-      taskInput.value = ""; if (!session.plannedTask) activity.removeItem("my_task");
+
+  currentMode = "idle";
+  activeTaskName = "";
+  activeTaskId = "";
+  secondsLeft = demoMode ? 5 : 120;
+  document.getElementById("status-text").textContent = "What's one thing you want to start?";
+  updateTimerUI();
+  renderQueue();
+  renderHome();
+}
+
+function renderLogs() {
+  let list = document.getElementById("log-list");
+  list.innerHTML = "";
+  document.getElementById("log-empty").style.display = logs.length === 0 ? "block" : "none";
+
+  for (let i = 0; i < logs.length; i++) {
+    let li = document.createElement("li");
+    li.textContent = logs[i];
+    list.appendChild(li);
+  }
+}
+
+function addDailyTask(event) {
+  event.preventDefault();
+  let date = document.getElementById("queue-date").value;
+  if (date < todayStr()) return;
+
+  let input = document.getElementById("new-task-name");
+  let name = input.value.trim();
+  if (name === "") return;
+
+  tasks.push({ id: "t" + Date.now(), date: date, name: name, done: false });
+  input.value = "";
+  save("ig_tasks", tasks);
+  renderQueue();
+  renderHome();
+}
+
+function renderQueue() {
+  let date = document.getElementById("queue-date").value;
+  let isPast = date < todayStr();
+  document.getElementById("add-task-form").style.display = isPast ? "none" : "flex";
+  document.getElementById("past-date-msg").style.display = isPast ? "block" : "none";
+
+  let list = document.getElementById("daily-queue");
+  list.innerHTML = "";
+
+  for (let i = 0; i < tasks.length; i++) {
+    if (tasks[i].date !== date) continue;
+
+    let li = document.createElement("li");
+    let span = document.createElement("span");
+    span.textContent = (tasks[i].done ? "✓ " : "") + tasks[i].name;
+    if (tasks[i].done) span.className = "done-text";
+
+    let btns = document.createElement("div");
+    btns.className = "btn-row";
+
+    if (!tasks[i].done && date <= todayStr()) {
+      let workBtn = document.createElement("button");
+      workBtn.type = "button";
+      workBtn.textContent = "Work on it";
+      workBtn.disabled = currentMode !== "idle";
+      workBtn.onclick = function () {
+        document.getElementById("task-input").value = tasks[i].name;
+        startIgnition(tasks[i].id, 2);
+      };
+      btns.appendChild(workBtn);
     }
-    activity.removeItem(timerKey); syncTimer(); taskInput.focus();
+
+    if (!tasks[i].done) {
+      let delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "Remove";
+      delBtn.onclick = function () {
+        tasks.splice(i, 1);
+        save("ig_tasks", tasks);
+        renderQueue();
+        renderHome();
+      };
+      btns.appendChild(delBtn);
+    }
+
+    li.appendChild(span);
+    li.appendChild(btns);
+    list.appendChild(li);
   }
-  const toggleDemo = () => { demoMode = !demoMode; shownPhase = ""; drawTimer(); };
-  function renderQueue() {
-    const host = byId("daily-queue"), day = dayNum(queueDate.value), data = readTasks();
-    const taskForm = (ph, label, init, fn) => {
-      const inp = el("input", { type: "text", required: true, maxLength: 180, value: init, placeholder: ph });
-      return el("form", { class: "planner-form", onsubmit: e => { e.preventDefault(); const v = inp.value.trim(); if (v) fn(v); } }, inp, el("button", { text: label }));
+}
+
+function addHabit(event) {
+  event.preventDefault();
+  let input = document.getElementById("habit-name");
+  let name = input.value.trim();
+  if (name === "") return;
+
+  habits.push({ id: "h" + Date.now(), name: name, checks: [] });
+  input.value = "";
+  save("ig_habits", habits);
+  renderHabits();
+  renderHome();
+}
+
+function changeWeek(offset) {
+  weekOffset = weekOffset + offset;
+  if (weekOffset > 0) weekOffset = 0;
+  renderHabits();
+}
+
+function renderHabits() {
+  let today = new Date();
+  let todayKey = todayStr();
+  let dayOfWeek = (today.getDay() + 6) % 7;
+  let monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dayOfWeek + weekOffset * 7);
+
+  let weekDates = [];
+  for (let i = 0; i < 7; i++) {
+    weekDates.push(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+  }
+
+  document.getElementById("habit-week").textContent =
+    weekDates[0].toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
+    " – " +
+    weekDates[6].toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  document.getElementById("next-week").disabled = weekOffset === 0;
+  document.getElementById("no-habits").style.display = habits.length === 0 ? "block" : "none";
+
+  let doneToday = 0;
+  for (let i = 0; i < habits.length; i++) {
+    if (habits[i].checks.indexOf(todayKey) !== -1) doneToday = doneToday + 1;
+  }
+  document.getElementById("habit-overview").textContent =
+    habits.length === 0 ? "None yet" : doneToday + " of " + habits.length + " today";
+
+  let container = document.getElementById("habit-list");
+  container.innerHTML = "";
+
+  for (let i = 0; i < habits.length; i++) {
+    let row = document.createElement("div");
+    row.className = "habit-row";
+
+    let head = document.createElement("div");
+    head.className = "row-between";
+
+    let title = document.createElement("strong");
+    title.textContent = habits[i].name;
+
+    let delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.textContent = "Remove";
+    delBtn.onclick = function () {
+      habits.splice(i, 1);
+      save("ig_habits", habits);
+      renderHabits();
+      renderHome();
     };
-    const list = el("ul", { class: "planner-list" }, ...data.items.filter(i => i.day === day).map(item => {
-      const done = data.completed.has(item.id), acts = el("div", { class: "planner-actions" });
-      const row = el("li", { class: done ? "item-done" : "" }, el("span", { text: (done ? "✓ " : "") + item.name }));
-      if (!done && day <= todayNum()) acts.append(el("button", { type: "button", text: session?.plannedTask === item.id ? "In progress" : "Work on it", disabled: Boolean(session), onclick: () => { taskInput.value = item.name; location.hash = "#focus"; startIgnition(item.id); } }));
-      if (!done && session?.plannedTask !== item.id) acts.append(
-        el("button", { type: "button", text: "Edit", onclick: () => { const f = taskForm("Edit task", "Save", item.name, name => { activity.setItem(itemPfx + item.id, JSON.stringify({ ...item, name })); renderQueue(); }); f.append(el("button", { type: "button", text: "Cancel", onclick: renderQueue })); row.replaceChildren(f); f.querySelector("input").focus(); } }),
-        el("button", { type: "button", text: "Remove", onclick: () => { activity.removeItem(itemPfx + item.id); renderQueue(); } })
-      );
-      row.append(acts); return row;
-    }));
-    host.replaceChildren(list, taskForm("New task", "Add task", "", name => { const id = crypto.randomUUID(); activity.setItem(itemPfx + id, JSON.stringify({ id, kind: "task", day, name })); renderQueue(); }));
-  }
-  queueDate.onchange = () => { if (!queueDate.value) queueDate.value = isoDay(todayNum()); renderQueue(); };
-  function renderHabits() {
-    const today = new Date(); shownToday = dateKey(today);
-    const mon = today.getDate() - ((today.getDay() + 6) % 7) + weekOffset * 7;
-    const dates = Array.from({ length: 7 }, (_, i) => new Date(today.getFullYear(), today.getMonth(), mon + i));
-    byId("habit-week").textContent = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).formatRange(dates[0], dates[6]);
-    byId("next-week").disabled = weekOffset === 0;
-    const keys = activeHabits().sort((a, b) => activity.getItem(a).localeCompare(activity.getItem(b)));
-    byId("no-habits").hidden = keys.length > 0;
-    const doneToday = keys.filter(k => activity.getItem(`${checkPfx}${k.slice(15)}/${shownToday}`) === "1").length;
-    byId("habit-overview").textContent = keys.length ? `${doneToday} of ${keys.length} today` : "None yet";
-    byId("habit-list").replaceChildren(...keys.map(key => {
-      const name = activity.getItem(key), id = key.slice(15);
-      const arch = el("button", { text: "Archive", onclick: () => { if (arch.dataset.ok !== "1") { arch.dataset.ok = "1"; arch.textContent = "Confirm"; setTimeout(() => { arch.dataset.ok = ""; arch.textContent = "Archive"; }, 3000); return; } activity.setItem(archPfx + id, dateKey(new Date())); renderHabits(); } });
-      const days = el("div", { class: "habit-days" }, ...dates.map(dt => {
-        const ck = `${checkPfx}${id}/${dateKey(dt)}`;
-        const box = el("input", { type: "checkbox", checked: activity.getItem(ck) === "1", disabled: dt > today, onchange: () => { if (box.checked) { activity.setItem(ck, "1"); celebrate(box); } else activity.removeItem(ck); renderHabits(); } });
-        return el("label", null, dt.toLocaleDateString(undefined, { weekday: "short" }), box);
-      }));
-      return el("section", { class: "habit-row" }, el("div", { class: "habit-heading" }, el("strong", { text: name }), arch), days);
-    }));
-  }
-  byId("habit-form").onsubmit = e => { e.preventDefault(); const n = habitName.value.trim(); if (n) { activity.setItem(habitPfx + crypto.randomUUID(), n); habitName.value = ""; weekOffset = 0; renderHabits(); } };
-  byId("prev-week").onclick = () => { weekOffset--; renderHabits(); };
-  byId("next-week").onclick = () => { weekOffset++; renderHabits(); };
-  function changeMonth(off) { selDate = new Date(selDate.getFullYear(), selDate.getMonth() + off, 1); renderHistory(); }
-  function renderHistory() {
-    const y = selDate.getFullYear(), m = selDate.getMonth(), today = new Date(), profiles = readProfiles(), days = byId("days");
-    byId("month-label").textContent = selDate.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-    byId("next-month").disabled = y === today.getFullYear() && m === today.getMonth();
-    days.replaceChildren(...weekdays.map(w => el("span", { class: "weekday", text: w })));
-    for (let n = 1, last = new Date(y, m + 1, 0).getDate(); n <= last; n++) {
-      const dt = new Date(y, m, n), p = profiles.get(dateKey(dt)), has = (p?.tasks.length || 0) + (p?.habits.length || 0);
-      const btn = el("button", { class: "day" + (has ? " has-activity" : ""), text: String(n), "aria-pressed": n === selDate.getDate(), onclick: () => { selDate = dt; renderHistory(); } });
-      if (n === 1) btn.style.gridColumnStart = ((dt.getDay() + 6) % 7) + 1;
-      if (dt.toDateString() === today.toDateString()) btn.setAttribute("aria-current", "date");
-      days.append(btn);
+
+    head.appendChild(title);
+    head.appendChild(delBtn);
+
+    let grid = document.createElement("div");
+    grid.className = "habit-days";
+
+    for (let d = 0; d < 7; d++) {
+      let dt = weekDates[d];
+      let dKey = toDateStr(dt);
+
+      let label = document.createElement("label");
+      label.textContent = weekdays[d];
+
+      let box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = habits[i].checks.indexOf(dKey) !== -1;
+      box.disabled = dKey > todayKey;
+      box.onchange = function () {
+        let idx = habits[i].checks.indexOf(dKey);
+        if (box.checked && idx === -1) habits[i].checks.push(dKey);
+        if (!box.checked && idx !== -1) habits[i].checks.splice(idx, 1);
+        save("ig_habits", habits);
+        renderHabits();
+        renderHome();
+      };
+
+      label.appendChild(box);
+      grid.appendChild(label);
     }
-    byId("selected-weekday").textContent = selDate.toLocaleDateString(undefined, { weekday: "long" });
-    byId("selected-date").textContent = selDate.toLocaleDateString(undefined, { month: "long", day: "numeric" });
-    const p = profiles.get(dateKey(selDate)), tasks = p?.tasks || [], habits = p?.habits || [];
-    byId("empty-day").hidden = Boolean(tasks.length || habits.length);
-    for (const [id, arr] of [["day-tasks", tasks], ["day-habits", habits]]) { const ul = byId(id); ul.parentElement.hidden = !arr.length; ul.replaceChildren(...arr.map(t => el("li", { text: t }))); }
+
+    row.appendChild(head);
+    row.appendChild(grid);
+    container.appendChild(row);
   }
-  byId("history-today").onclick = () => { selDate = new Date(); renderHistory(); };
-  function renderStats() {
-    const keys = activity.keys(), habits = new Map(), hDays = new Map(), tDays = new Map(), dTasks = new Map(), today = todayNum();
-    const addT = (d, id) => (dTasks.has(d) ? dTasks : dTasks.set(d, new Set())).get(d).add(id);
-    for (const k of keys.filter(k => k.startsWith(habitPfx))) habits.set(k.slice(15), { name: activity.getItem(k), checks: new Set(), arch: Boolean(activity.getItem(archPfx + k.slice(15))) });
-    for (const k of keys.filter(k => k.startsWith(checkPfx) && activity.getItem(k) === "1")) { const [id, dStr] = k.slice(20).split("/"), h = habits.get(id); if (h) { const d = dayNum(dStr); h.checks.add(d); hDays.set(d, (hDays.get(d) || 0) + 1); } }
-    for (const i of readTasks().items) addT(i.day, i.id);
-    const doneTasks = keys.filter(k => k.startsWith(donePfx));
-    for (const k of doneTasks) { const d = dayNum(k.slice(19).split("/")[0]); addT(d, k.split("/")[1]); tDays.set(d, (tDays.get(d) || 0) + 1); }
-    const roster = [...habits.values()], activeCount = activeHabits().length;
-    const week = Array.from({ length: 7 }, (_, i) => { const d = today - 6 + i; return { d, tasks: tDays.get(d) || 0, totalTasks: dTasks.get(d)?.size || 0, habits: hDays.get(d) || 0, scheduled: Math.max(activeCount, hDays.get(d) || 0) }; });
-    const peak = Math.max(1, ...week.map(w => Math.max(w.totalTasks, w.scheduled)));
-    byId("weekly-activity").replaceChildren(...week.map(w => el("div", null,
-      el("div", { class: "activity-track" }, ...["totalTasks", "tasks", "scheduled", "habits"].map(k => el("i", { class: "chart-" + k, style: `height:${100 * w[k] / peak}%` }))),
-      el("small", { text: w.d === today ? "Today" : new Date(w.d * 86400000).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short" }) }),
-      el("small", { class: "daily-ratio", text: `${w.tasks}/${w.totalTasks}` }), el("small", { class: "daily-ratio", text: `${w.habits}/${w.scheduled}` })
-    )));
-    const sum = f => week.reduce((s, w) => s + w[f], 0);
-    byId("weekly-caption").textContent = `${sum("tasks")} of ${sum("totalTasks")} tasks · ${sum("habits")} of ${sum("scheduled")} habits completed`;
-    byId("stats-owner").textContent = activity.getItem("ignition.username") || "FocusFox";
-    const full = streakOf([...hDays.keys()].filter(d => activeCount && hDays.get(d) >= activeCount), today);
-    byId("metrics").replaceChildren(...[["Current streak", `${full.cur} days`], ["Longest streak", `${full.best} days`], ["Habit check-ins", roster.reduce((s, h) => s + h.checks.size, 0)], ["Completed tasks", doneTasks.length]]
-      .map(([h, v]) => el("article", null, el("h2", { text: h }), el("strong", { text: String(v) }))));
-    byId("streak-rows").replaceChildren(...roster.map(h => { const s = streakOf(h.checks, today); return el("tr", null, el("td", { text: h.name }), el("td", { text: `${h.arch ? 0 : s.cur}d` }), el("td", { text: `${s.best}d` })); }));
-    byId("streak-table").hidden = !roster.length; byId("streak-empty").hidden = Boolean(roster.length);
+}
+
+function getDayActivity(dateKey) {
+  let doneTaskNames = [];
+  for (let i = 0; i < completedTasks.length; i++) {
+    if (completedTasks[i].date === dateKey) doneTaskNames.push(completedTasks[i].name);
   }
-  function renderHome() {
-    const name = activity.getItem("ignition.username") || "FocusFox", today = new Date(), day = todayNum(), p = readProfiles().get(dateKey(today)), tc = p?.tasks.length || 0, hc = p?.habits.length || 0;
-    byId("display-name").textContent = name; if (document.activeElement !== username) username.value = name;
-    byId("home-date").textContent = today.toLocaleDateString(undefined, { dateStyle: "full" });
-    byId("task-total").textContent = tc; byId("habit-total").textContent = hc;
-    const data = readTasks(), pending = data.items.filter(i => i.day === day && !data.completed.has(i.id));
-    byId("up-empty").hidden = Boolean(pending.length);
-    byId("up-next").replaceChildren(...pending.slice(0, 3).map(i => el("li", null,
-      el("input", { type: "checkbox", disabled: session?.plannedTask === i.id, onchange: () => { activity.setItem(`${donePfx}${dateKey(new Date())}/${i.id}`, i.name); renderHome(); } }),
-      el("button", { text: i.name, disabled: Boolean(session), onclick: () => { dashTask.value = i.name; dashTaskId = i.id; dashTask.focus(); } })
-    )));
-    byId("task-progress").max = Math.max(1, tc + pending.length); byId("task-progress").value = tc;
-    byId("habit-progress").max = Math.max(1, hc, activeHabits().length); byId("habit-progress").value = hc;
+  let doneHabitNames = [];
+  for (let i = 0; i < habits.length; i++) {
+    if (habits[i].checks.indexOf(dateKey) !== -1) doneHabitNames.push(habits[i].name);
   }
-  const pickDur = b => { selMins = Number(b.dataset.minutes); for (const p of byId("duration-pills").children) p.setAttribute("aria-pressed", p === b); };
-  for (const p of byId("duration-pills").children) p.onclick = () => pickDur(p);
-  dashTask.oninput = () => { dashTaskId = undefined; };
-  byId("dashboard-focus").onsubmit = e => { e.preventDefault(); if (session) { location.hash = "#focus"; openFS(); return; } if (!dashTask.value.trim()) return; taskInput.value = dashTask.value.trim(); location.hash = "#focus"; startIgnition(dashTaskId, selMins); dashTaskId = undefined; };
-  byId("account-form").onsubmit = e => { e.preventDefault(); const v = username.value.trim(); if (v) { activity.setItem("ignition.username", v); renderHome(); } };
-  taskInput.value = activity.getItem("my_task") || "";
-  taskInput.oninput = () => { activity.setItem("my_task", taskInput.value); taskInput.setCustomValidity(""); };
-  taskInput.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) startIgnition(); };
-  const note = byId("thought"), pad = byId("scratchpad");
-  const loadNote = () => { const r = JSON.parse(activity.getItem("quick-note") || "null"); note.value = r && r.until > Date.now() ? r.text : ""; };
-  note.oninput = () => note.value ? activity.setItem("quick-note", JSON.stringify({ text: note.value, until: Date.now() + 86400000 })) : activity.removeItem("quick-note");
-  byId("clear-thought").onclick = () => { note.value = ""; note.oninput(); note.focus(); };
-  pad.ontoggle = () => { if (pad.open) { loadNote(); note.focus(); } };
-  loadNote();
-  document.addEventListener("keydown", e => {
-    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input,textarea,select")) return;
-    if (e.key.toLowerCase() === "n") { e.preventDefault(); pad.open = !pad.open; }
-    else if (!home.hidden && !session && /^[123]$/.test(e.key)) pickDur(byId("duration-pills").children[Number(e.key) - 1]);
-  });
-  function navigate() {
-    if (location.hash !== "#focus") closeFS();
-    const h = location.hash, views = { home: !["#focus", "#profile", "#stats", "#account"].includes(h), workspace: h === "#focus", history: h === "#profile", stats: h === "#stats", account: h === "#account" };
-    for (const [id, on] of Object.entries(views)) byId(id).hidden = !on;
-    for (const [id, on] of [["home-link", views.home], ["focus-link", views.workspace], ["history-link", views.history], ["stats-link", views.stats], ["account-link", views.account]]) byId(id).setAttribute("aria-current", on ? "page" : "false");
-    if (views.home || views.account) renderHome();
-    if (views.workspace) renderQueue();
-    if (views.history) { selDate = new Date(); renderHistory(); }
-    if (views.stats) renderStats();
-    window.scrollTo(0, 0);
+  return { tasks: doneTaskNames, habits: doneHabitNames };
+}
+
+function changeMonth(offset) {
+  historyDate = new Date(historyDate.getFullYear(), historyDate.getMonth() + offset, 1);
+  renderHistory();
+}
+
+function goHistoryToday() {
+  historyDate = new Date();
+  renderHistory();
+}
+
+function renderHistory() {
+  let y = historyDate.getFullYear();
+  let m = historyDate.getMonth();
+  let today = new Date();
+
+  document.getElementById("month-label").textContent =
+    historyDate.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  document.getElementById("next-month").disabled = y === today.getFullYear() && m === today.getMonth();
+
+  let grid = document.getElementById("days");
+  grid.innerHTML = "";
+
+  for (let i = 0; i < 7; i++) {
+    let w = document.createElement("span");
+    w.className = "weekday";
+    w.textContent = weekdays[i];
+    grid.appendChild(w);
   }
+
+  let firstDay = new Date(y, m, 1);
+  let startOffset = (firstDay.getDay() + 6) % 7;
+  for (let i = 0; i < startOffset; i++) {
+    grid.appendChild(document.createElement("span"));
+  }
+
+  let lastDate = new Date(y, m + 1, 0).getDate();
+  for (let n = 1; n <= lastDate; n++) {
+    let dt = new Date(y, m, n);
+    let key = toDateStr(dt);
+    let act = getDayActivity(key);
+
+    let btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "day-btn";
+    if (n === historyDate.getDate()) btn.className = btn.className + " selected";
+    if (act.tasks.length > 0 || act.habits.length > 0) btn.className = btn.className + " has-dot";
+    btn.textContent = n;
+    btn.onclick = function () {
+      historyDate = dt;
+      renderHistory();
+    };
+    grid.appendChild(btn);
+  }
+
+  document.getElementById("selected-weekday").textContent =
+    historyDate.toLocaleDateString(undefined, { weekday: "long" });
+  document.getElementById("selected-date").textContent =
+    historyDate.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+
+  let selectedAct = getDayActivity(toDateStr(historyDate));
+  let hasAny = selectedAct.tasks.length > 0 || selectedAct.habits.length > 0;
+  document.getElementById("empty-day").style.display = hasAny ? "none" : "block";
+
+  document.getElementById("completed-tasks").style.display = selectedAct.tasks.length > 0 ? "block" : "none";
+  let taskUl = document.getElementById("day-tasks");
+  taskUl.innerHTML = "";
+  for (let i = 0; i < selectedAct.tasks.length; i++) {
+    let li = document.createElement("li");
+    li.textContent = selectedAct.tasks[i];
+    taskUl.appendChild(li);
+  }
+
+  document.getElementById("completed-habits").style.display = selectedAct.habits.length > 0 ? "block" : "none";
+  let habitUl = document.getElementById("day-habits");
+  habitUl.innerHTML = "";
+  for (let i = 0; i < selectedAct.habits.length; i++) {
+    let li = document.createElement("li");
+    li.textContent = selectedAct.habits[i];
+    habitUl.appendChild(li);
+  }
+}
+
+function calcStreak(checkList) {
+  let current = 0;
+  let best = 0;
+  let d = new Date();
+
+  for (let i = 0; i < 365; i++) {
+    let key = toDateStr(d);
+    if (checkList.indexOf(key) !== -1) {
+      current = current + 1;
+      if (current > best) best = current;
+    } else if (i > 0) {
+      break;
+    }
+    d.setDate(d.getDate() - 1);
+  }
+  return { current: current, best: best };
+}
+
+function renderStats() {
+  document.getElementById("stats-owner").textContent = load("ig_name", "FocusFox");
+
+  let chart = document.getElementById("weekly-activity");
+  chart.innerHTML = "";
+
+  let weekRows = [];
+  let maxVal = 1;
+  let totalDoneTasks = 0;
+  let totalScheduledTasks = 0;
+  let totalDoneHabits = 0;
+  let totalScheduledHabits = 0;
+
+  for (let i = 6; i >= 0; i--) {
+    let d = new Date();
+    d.setDate(d.getDate() - i);
+    let key = toDateStr(d);
+    let act = getDayActivity(key);
+
+    let dayTasksTotal = 0;
+    for (let t = 0; t < tasks.length; t++) {
+      if (tasks[t].date === key) dayTasksTotal = dayTasksTotal + 1;
+    }
+    if (act.tasks.length > dayTasksTotal) dayTasksTotal = act.tasks.length;
+
+    let dayHabitsTotal = habits.length;
+    if (act.habits.length > dayHabitsTotal) dayHabitsTotal = act.habits.length;
+
+    totalDoneTasks = totalDoneTasks + act.tasks.length;
+    totalScheduledTasks = totalScheduledTasks + dayTasksTotal;
+    totalDoneHabits = totalDoneHabits + act.habits.length;
+    totalScheduledHabits = totalScheduledHabits + dayHabitsTotal;
+
+    if (dayTasksTotal > maxVal) maxVal = dayTasksTotal;
+    if (dayHabitsTotal > maxVal) maxVal = dayHabitsTotal;
+
+    weekRows.push({
+      label: i === 0 ? "Today" : d.toLocaleDateString(undefined, { weekday: "short" }),
+      tasksDone: act.tasks.length,
+      tasksTotal: dayTasksTotal,
+      habitsDone: act.habits.length,
+      habitsTotal: dayHabitsTotal
+    });
+  }
+
+  for (let i = 0; i < weekRows.length; i++) {
+    let r = weekRows[i];
+    let col = document.createElement("div");
+
+    let bars = document.createElement("div");
+    bars.className = "bar-group";
+
+    let heights = [
+      { cls: "purple-light", val: r.tasksTotal },
+      { cls: "purple", val: r.tasksDone },
+      { cls: "peach-light", val: r.habitsTotal },
+      { cls: "peach", val: r.habitsDone }
+    ];
+    for (let b = 0; b < heights.length; b++) {
+      let bar = document.createElement("i");
+      bar.className = heights[b].cls;
+      bar.style.height = Math.round((heights[b].val / maxVal) * 100) + "%";
+      bars.appendChild(bar);
+    }
+
+    let lbl = document.createElement("small");
+    lbl.textContent = r.label;
+    let tRatio = document.createElement("div");
+    tRatio.textContent = r.tasksDone + "/" + r.tasksTotal;
+    let hRatio = document.createElement("div");
+    hRatio.textContent = r.habitsDone + "/" + r.habitsTotal;
+
+    col.appendChild(bars);
+    col.appendChild(lbl);
+    col.appendChild(tRatio);
+    col.appendChild(hRatio);
+    chart.appendChild(col);
+  }
+
+  document.getElementById("weekly-caption").textContent =
+    totalDoneTasks + " of " + totalScheduledTasks + " tasks · " +
+    totalDoneHabits + " of " + totalScheduledHabits + " habits completed";
+
+  let allCheckins = 0;
+  let bestStreak = 0;
+  let rowsBody = document.getElementById("streak-rows");
+  rowsBody.innerHTML = "";
+
+  for (let i = 0; i < habits.length; i++) {
+    allCheckins = allCheckins + habits[i].checks.length;
+    let st = calcStreak(habits[i].checks);
+    if (st.best > bestStreak) bestStreak = st.best;
+
+    let tr = document.createElement("tr");
+    let td1 = document.createElement("td");
+    td1.textContent = habits[i].name;
+    let td2 = document.createElement("td");
+    td2.textContent = st.current + "d";
+    let td3 = document.createElement("td");
+    td3.textContent = st.best + "d";
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+    rowsBody.appendChild(tr);
+  }
+
+  document.getElementById("streak-table").style.display = habits.length > 0 ? "table" : "none";
+  document.getElementById("streak-empty").style.display = habits.length > 0 ? "none" : "block";
+
+  let metrics = document.getElementById("metrics");
+  metrics.innerHTML = "";
+  let cards = [
+    ["Completed tasks", completedTasks.length],
+    ["Habit check-ins", allCheckins],
+    ["Best habit streak", bestStreak + " days"],
+    ["Active habits", habits.length]
+  ];
+  for (let i = 0; i < cards.length; i++) {
+    let div = document.createElement("div");
+    div.className = "card";
+    let h = document.createElement("h3");
+    h.textContent = cards[i][0];
+    let num = document.createElement("h2");
+    num.className = "top-gap";
+    num.textContent = cards[i][1];
+    div.appendChild(h);
+    div.appendChild(num);
+    metrics.appendChild(div);
+  }
+}
+
+function renderHome() {
+  let name = load("ig_name", "FocusFox");
+  document.getElementById("display-name").textContent = name;
+  document.getElementById("username").value = name;
+  document.getElementById("home-date").textContent =
+    new Date().toLocaleDateString(undefined, { dateStyle: "full" });
+
+  let key = todayStr();
+  let act = getDayActivity(key);
+  document.getElementById("task-total").textContent = act.tasks.length;
+  document.getElementById("habit-total").textContent = act.habits.length;
+
+  let pending = [];
+  for (let i = 0; i < tasks.length; i++) {
+    if (tasks[i].date === key && !tasks[i].done) pending.push(tasks[i]);
+  }
+
+  let ul = document.getElementById("up-next");
+  ul.innerHTML = "";
+  document.getElementById("up-empty").style.display = pending.length === 0 ? "block" : "none";
+
+  for (let i = 0; i < pending.length && i < 3; i++) {
+    let item = pending[i];
+    let li = document.createElement("li");
+
+    let box = document.createElement("input");
+    box.type = "checkbox";
+    box.onchange = function () {
+      item.done = true;
+      completedTasks.push({ date: key, name: item.name, taskId: item.id });
+      save("ig_tasks", tasks);
+      save("ig_completed", completedTasks);
+      renderHome();
+      renderQueue();
+    };
+
+    let btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = item.name;
+    btn.onclick = function () {
+      document.getElementById("dashboard-task").value = item.name;
+      selectedTaskId = item.id;
+    };
+
+    li.appendChild(box);
+    li.appendChild(btn);
+    ul.appendChild(li);
+  }
+
+  let totalT = act.tasks.length + pending.length;
+  let taskPct = totalT === 0 ? 0 : Math.round((act.tasks.length / totalT) * 100);
+  document.getElementById("task-progress").style.width = taskPct + "%";
+
+  let totalH = habits.length;
+  let habitPct = totalH === 0 ? 0 : Math.min(100, Math.round((act.habits.length / totalH) * 100));
+  document.getElementById("habit-progress").style.width = habitPct + "%";
+}
+
+function saveUsername(event) {
+  event.preventDefault();
+  let name = document.getElementById("username").value.trim();
+  if (name === "") return;
+  save("ig_name", name);
+  renderHome();
+}
+
+function saveNote() {
+  save("ig_note", document.getElementById("thought").value);
+}
+
+function clearNote() {
+  document.getElementById("thought").value = "";
+  saveNote();
+}
+
+function navigate() {
+  let hash = location.hash || "#home";
+  let pages = ["home", "workspace", "history", "stats", "account"];
+  for (let i = 0; i < pages.length; i++) {
+    document.getElementById(pages[i]).style.display = "none";
+  }
+
+  let links = ["home-link", "focus-link", "history-link", "stats-link", "account-link"];
+  for (let i = 0; i < links.length; i++) {
+    document.getElementById(links[i]).className = "";
+  }
+
+  if (hash === "#focus") {
+    document.getElementById("workspace").style.display = "block";
+    document.getElementById("focus-link").className = "active-link";
+    renderQueue();
+  } else if (hash === "#profile") {
+    document.getElementById("history").style.display = "block";
+    document.getElementById("history-link").className = "active-link";
+    renderHistory();
+  } else if (hash === "#stats") {
+    document.getElementById("stats").style.display = "block";
+    document.getElementById("stats-link").className = "active-link";
+    renderStats();
+  } else if (hash === "#account") {
+    document.getElementById("account").style.display = "block";
+    document.getElementById("account-link").className = "active-link";
+    renderHome();
+  } else {
+    document.getElementById("home").style.display = "block";
+    document.getElementById("home-link").className = "active-link";
+    renderHome();
+  }
+}
+
+document.addEventListener("keydown", function (e) {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key.toLowerCase() === "n") {
+    let pad = document.getElementById("scratchpad");
+    pad.open = !pad.open;
+  } else if (e.key === "1") {
+    pickDuration(2);
+  } else if (e.key === "2") {
+    pickDuration(15);
+  } else if (e.key === "3") {
+    pickDuration(25);
+  }
+});
+
+function startApp() {
+  let isDark = load("ig_dark", true);
+  if (!isDark) {
+    document.body.classList.remove("dark");
+    document.getElementById("theme-toggle").textContent = "☾";
+  }
+
+  tasks = load("ig_tasks", []);
+  completedTasks = load("ig_completed", []);
+  habits = load("ig_habits", []);
+  logs = load("ig_logs", []);
+  document.getElementById("thought").value = load("ig_note", "");
+  document.getElementById("queue-date").value = todayStr();
+
   window.addEventListener("hashchange", navigate);
-  Object.assign(window, { startIgnition, startPomodoro, stopTask, changeMonth, toggleDemo });
-  renderHabits(); syncTimer(); navigate();
-  setInterval(() => { if (session) drawTimer(); if (dateKey(new Date()) !== shownToday) { renderHabits(); renderQueue(); if (!home.hidden) renderHome(); } }, 250);
-})();
+  updateDayBar();
+  setInterval(updateDayBar, 60000);
+  renderLogs();
+  renderHabits();
+  renderQueue();
+  updateTimerUI();
+  navigate();
+}
+
+startApp();

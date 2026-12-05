@@ -1,131 +1,229 @@
-<!doctype html>
-<html lang="en" data-theme="dark">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ignition + Pomodoro</title>
-    <link rel="stylesheet" href="ignition.css" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" />
-  </head>
-  <body>
-    <dialog id="focus-screen" aria-label="Full-screen focus timer"></dialog>
-    <details id="scratchpad">
-      <summary>Quick note <kbd>N</kbd></summary>
-      <label for="thought">Your scratchpad</label>
-      <textarea id="thought" maxlength="8000" rows="5" placeholder="Catch a thought for later…"></textarea>
-      <div><small>Saved for 24h.</small><button type="button" id="clear-thought">Clear</button></div>
-    </details>
-    <nav class="site-nav" aria-label="Main navigation">
-      <a class="brand" href="#home">Ignition</a>
-      <div class="nav-links">
-        <a id="home-link" href="#home">Overview</a><a id="focus-link" href="#focus">Focus</a>
-        <a id="history-link" href="#profile">History</a><a id="stats-link" href="#stats">Statistics</a>
-        <a id="account-link" href="#account">Account</a>
-      </div>
-      <button id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">☼</button>
-    </nav>
-    <main id="home">
-      <p id="home-date" class="eyebrow"></p>
-      <h1>Welcome, <span id="display-name"></span>.</h1>
-      <section class="desk-card focus-card">
-        <h2><span>◷</span> Focus session</h2>
-        <form id="dashboard-focus">
-          <input id="dashboard-task" aria-label="Task for this focus session" placeholder="What do you want to work on?" required />
-          <button id="desk-start"><span id="home-timer-action">Start focus</span> →</button>
-        </form>
-        <div id="duration-pills" role="group" aria-label="Focus duration">
-          <button data-minutes="2" aria-pressed="true">2m <kbd>1</kbd></button>
-          <button data-minutes="15" aria-pressed="false">15m <kbd>2</kbd></button>
-          <button data-minutes="25" aria-pressed="false">25m <kbd>3</kbd></button>
-        </div>
-      </section>
-      <div class="desk-grid">
-        <section class="desk-card">
-          <div class="desk-heading"><h2>Up Next</h2><a href="#focus">All tasks ↗</a></div>
-          <ul id="up-next"></ul><p id="up-empty">Your queue is clear. Add a task in Focus.</p>
-        </section>
-        <section class="desk-card">
-          <div class="desk-heading"><h2>Today’s Momentum</h2><a href="#stats">Statistics ↗</a></div>
-          <div class="momentum"><span>Tasks completed</span><strong id="task-total">0</strong><progress id="task-progress"></progress></div>
-          <div class="momentum"><span>Habits checked off</span><strong id="habit-total">0</strong><progress id="habit-progress"></progress></div>
-        </section>
-      </div>
-    </main>
-    <div id="workspace" hidden>
-      <h1 id="workspace-title" tabindex="-1">Focus</h1>
-      <header id="timer"><div id="day-text">Calculating time left today...</div><div class="bar-bg"><div id="bar-fill"></div></div></header>
-      <div class="motivation">
-        <div class="landscape focus-art" aria-hidden="true"><i class="sun"></i><i class="ridge far"></i><i class="ridge near"></i><i class="ridge front"></i></div>
-        <button id="screen-toggle" hidden>Exit full screen</button>
-        <div id="countdown" role="timer">02:00</div>
-        <div class="onething">
-          <p class="eyebrow">Focus session</p>
-          <p id="status-text" aria-live="polite">What's one thing you want to start?</p>
-          <input id="task-input" aria-label="Your focus task" required type="text" placeholder="Type your one task..." />
-        </div>
-        <button id="start" onclick="startIgnition()">Start 2 minutes →</button>
-        <div class="btn-group" id="choice-buttons">
-          <button class="btn-pomo" onclick="startPomodoro()">Start 25m Pomodoro</button>
-          <button class="btn-pomo" onclick="stopTask('Completed!')">Mark Done</button>
-          <button onclick="stopTask('Stopped guilt-free')">Stop Guilt-Free</button>
-        </div>
-        <div class="btn-group" id="pomo-buttons">
-          <button class="btn-pomo" onclick="stopTask('Completed!')">Mark Done</button>
-          <button onclick="stopTask('Stopped early')">Stop</button>
-        </div>
-      </div>
-      <section class="planner-panel">
-        <div class="planner-heading"><h2>Daily tasks</h2><label>Day <input type="date" id="queue-date" required /></label></div>
-        <div id="daily-queue"></div>
-      </section>
-      <div class="focus-drawers">
-        <details class="habits drawer">
-          <summary>Habit tracker <small id="habit-overview"></small></summary>
-          <form id="habit-form" class="habit-create"><input id="habit-name" aria-label="New habit name" placeholder="e.g. Read 10 pages" maxlength="100" required /><button>Add habit</button></form>
-          <div class="week-nav"><button id="prev-week" aria-label="Previous week">‹</button><strong id="habit-week"></strong><button id="next-week" aria-label="Next week">›</button></div>
-          <p id="no-habits">Add a habit to start checking off days.</p>
-          <div id="habit-list"></div>
-        </details>
-        <details class="drawer"><summary>Timer settings</summary><button id="demo-btn" aria-pressed="false" onclick="toggleDemo()">5-second demo</button></details>
-        <details class="drawer task_log"><summary>Session log</summary><ul id="log-list"></ul><p class="log-empty">Your finished sessions will appear here.</p></details>
-      </div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ignition + Pomodoro</title>
+  <link rel="stylesheet" href="ignition.css" />
+</head>
+<body class="dark">
+
+  <nav class="site-nav">
+    <a class="brand" href="#home">Ignition</a>
+    <div class="nav-links">
+      <a id="home-link" href="#home">Overview</a>
+      <a id="focus-link" href="#focus">Focus</a>
+      <a id="history-link" href="#profile">History</a>
+      <a id="stats-link" href="#stats">Statistics</a>
+      <a id="account-link" href="#account">Account</a>
     </div>
-    <main id="history" class="extra-page" hidden>
-      <h1>History</h1>
-      <div class="history-layout">
-        <section class="calendar">
-          <div class="month-nav">
-            <h2 id="month-label"></h2>
-            <div class="month-controls"><button id="history-today">Today</button><button aria-label="Previous month" onclick="changeMonth(-1)">‹</button><button id="next-month" aria-label="Next month" onclick="changeMonth(1)">›</button></div>
-          </div>
-          <div class="days" id="days"></div>
-          <p class="calendar-key">Recorded activity</p>
-        </section>
-        <section class="profile">
-          <p class="eyebrow" id="selected-weekday"></p><h2 id="selected-date"></h2>
-          <p id="empty-day">No activity recorded for this day.</p>
-          <div id="completed-tasks" hidden><h3>Completed tasks</h3><ul id="day-tasks"></ul></div>
-          <div id="completed-habits" hidden><h3>Completed habits</h3><ul id="day-habits"></ul></div>
-        </section>
+    <button id="theme-toggle" onclick="toggleTheme()">☼</button>
+  </nav>
+
+  <main id="home" class="page">
+    <p id="home-date" class="eyebrow"></p>
+    <h1>Welcome, <span id="display-name">FocusFox</span>.</h1>
+
+    <section class="card focus-card">
+      <h2>◷ Focus session</h2>
+      <form id="dashboard-focus" class="input-row top-gap" onsubmit="startFromOverview(event)">
+        <input id="dashboard-task" type="text" placeholder="What do you want to work on?" required />
+        <button id="desk-start" class="primary-btn" type="submit">
+          <span id="home-timer-action">Start focus</span> →
+        </button>
+      </form>
+      <div id="duration-pills" class="pills">
+        <button type="button" id="pill-2" class="pill active" onclick="pickDuration(2)">2m (1)</button>
+        <button type="button" id="pill-15" class="pill" onclick="pickDuration(15)">15m (2)</button>
+        <button type="button" id="pill-25" class="pill" onclick="pickDuration(25)">25m (3)</button>
       </div>
-    </main>
-    <main id="stats" class="extra-page" hidden>
-      <h1>Statistics</h1><p id="stats-owner"></p>
-      <section class="recent-stats">
-        <h2>Weekly activity</h2>
-        <div class="chart-key"><span><i class="chart-totalTasks"></i> Total tasks</span><span><i class="chart-tasks"></i> Completed tasks</span><span><i class="chart-scheduled"></i> Total habits</span><span><i class="chart-habits"></i> Completed habits</span></div>
-        <div id="weekly-activity" class="weekly-activity"></div><p id="weekly-caption"></p>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="row-between">
+          <h2>Up Next</h2>
+          <a href="#focus" class="muted-link">All tasks ↗</a>
+        </div>
+        <ul id="up-next" class="clean-list"></ul>
+        <p id="up-empty" class="muted">Your queue is clear. Add a task in Focus.</p>
       </section>
-      <div class="metric-grid" id="metrics"></div>
-      <section class="planner-panel habit-streaks">
-        <h2>Habit streaks</h2><p id="streak-empty">Add a habit to start tracking a streak.</p>
-        <table id="streak-table" hidden><thead><tr><th>Habit</th><th>Current</th><th>Best</th></tr></thead><tbody id="streak-rows"></tbody></table>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>Today’s Momentum</h2>
+          <a href="#stats" class="muted-link">Statistics ↗</a>
+        </div>
+        <div class="momentum">
+          <div class="row-between"><span>Tasks completed</span><strong id="task-total">0</strong></div>
+          <div class="bar-bg"><div id="task-progress" class="bar-fill purple"></div></div>
+        </div>
+        <div class="momentum">
+          <div class="row-between"><span>Habits checked off</span><strong id="habit-total">0</strong></div>
+          <div class="bar-bg"><div id="habit-progress" class="bar-fill peach"></div></div>
+        </div>
       </section>
-    </main>
-    <main id="account" class="extra-page" hidden>
-      <h1>Account</h1>
-      <section class="account"><p id="identity">Local profile stored in this browser.</p><form id="account-form"><label>Display name<input id="username" maxlength="24" required /></label><button>Save name</button></form></section>
-    </main>
-    <script src="app.js"></script>
-  </body>
+    </div>
+  </main>
+
+  <main id="workspace" class="page" style="display: none;">
+    <h1>Focus</h1>
+
+    <section class="card">
+      <div id="day-text">Calculating time left today...</div>
+      <div class="bar-bg"><div id="bar-fill" class="bar-fill"></div></div>
+    </section>
+
+    <section id="timer-box" class="motivation">
+      <button id="screen-toggle" type="button" onclick="toggleFullscreen()" style="display: none;">Full screen</button>
+      <div id="countdown">02:00</div>
+      <p class="eyebrow warm-text">Focus session</p>
+      <p id="status-text">What's one thing you want to start?</p>
+      <input id="task-input" type="text" placeholder="Type your one task..." />
+      <p id="task-error" class="error-text"></p>
+
+      <div id="start-buttons" class="btn-row">
+        <button id="start" class="primary-btn" type="button" onclick="startIgnition()">Start 2 minutes →</button>
+      </div>
+
+      <div id="choice-buttons" class="btn-row" style="display: none;">
+        <button id="pomo-start-btn" class="primary-btn" type="button" onclick="startPomodoro()">Start 25m Pomodoro</button>
+        <button class="primary-btn" type="button" onclick="stopTask('Completed!')">Mark Done</button>
+        <button type="button" onclick="stopTask('Stopped guilt-free')">Stop Guilt-Free</button>
+      </div>
+
+      <div id="pomo-buttons" class="btn-row" style="display: none;">
+        <button class="primary-btn" type="button" onclick="stopTask('Completed!')">Mark Done</button>
+        <button type="button" onclick="stopTask('Stopped early')">Stop</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row-between">
+        <h2>Daily tasks</h2>
+        <label class="muted">Day <input type="date" id="queue-date" onchange="renderQueue()" /></label>
+      </div>
+      <ul id="daily-queue" class="clean-list"></ul>
+      <form id="add-task-form" class="input-row" onsubmit="addDailyTask(event)">
+        <input id="new-task-name" type="text" placeholder="New task" required />
+        <button type="submit">Add task</button>
+      </form>
+      <p id="past-date-msg" class="muted" style="display: none;">Past dates are read-only.</p>
+    </section>
+
+    <div class="three-col">
+      <details class="card drawer">
+        <summary>Habit tracker <small id="habit-overview" class="muted"></small></summary>
+        <form class="input-row top-gap" onsubmit="addHabit(event)">
+          <input id="habit-name" type="text" placeholder="e.g. Read 10 pages" required />
+          <button type="submit">Add habit</button>
+        </form>
+        <div class="row-between top-gap">
+          <button type="button" onclick="changeWeek(-1)">‹</button>
+          <strong id="habit-week"></strong>
+          <button id="next-week" type="button" onclick="changeWeek(1)">›</button>
+        </div>
+        <p id="no-habits" class="muted top-gap">Add a habit to start checking off days.</p>
+        <div id="habit-list"></div>
+      </details>
+
+      <details class="card drawer">
+        <summary>Timer settings</summary>
+        <div class="top-gap">
+          <button id="demo-btn" type="button" onclick="toggleDemo()">5-second demo: OFF</button>
+        </div>
+      </details>
+
+      <details class="card drawer">
+        <summary>Session log</summary>
+        <ul id="log-list" class="clean-list top-gap"></ul>
+        <p id="log-empty" class="muted top-gap">Your finished sessions will appear here.</p>
+      </details>
+    </div>
+  </main>
+
+  <main id="history" class="page" style="display: none;">
+    <h1>History</h1>
+    <div class="history-grid">
+      <section class="card">
+        <div class="row-between">
+          <h2 id="month-label"></h2>
+          <div class="btn-row">
+            <button type="button" onclick="goHistoryToday()">Today</button>
+            <button type="button" onclick="changeMonth(-1)">‹</button>
+            <button id="next-month" type="button" onclick="changeMonth(1)">›</button>
+          </div>
+        </div>
+        <div id="days" class="calendar-grid"></div>
+        <p class="muted top-gap">• Recorded activity</p>
+      </section>
+
+      <section class="card">
+        <p id="selected-weekday" class="eyebrow"></p>
+        <h2 id="selected-date"></h2>
+        <p id="empty-day" class="muted top-gap">No activity recorded for this day.</p>
+        <div id="completed-tasks" style="display: none;">
+          <h3 class="top-gap">Completed tasks</h3>
+          <ul id="day-tasks" class="clean-list"></ul>
+        </div>
+        <div id="completed-habits" style="display: none;">
+          <h3 class="top-gap">Completed habits</h3>
+          <ul id="day-habits" class="clean-list"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main id="stats" class="page" style="display: none;">
+    <h1>Statistics</h1>
+    <p id="stats-owner" class="muted"></p>
+
+    <section class="card top-gap">
+      <h2>Weekly activity</h2>
+      <div class="legend">
+        <span><i class="dot purple-light"></i> Total tasks</span>
+        <span><i class="dot purple"></i> Completed tasks</span>
+        <span><i class="dot peach-light"></i> Total habits</span>
+        <span><i class="dot peach"></i> Completed habits</span>
+      </div>
+      <div id="weekly-activity" class="weekly-chart"></div>
+      <p id="weekly-caption" class="muted"></p>
+    </section>
+
+    <div id="metrics" class="four-col"></div>
+
+    <section class="card top-gap">
+      <h2>Habit streaks</h2>
+      <p id="streak-empty" class="muted top-gap">Add a habit to start tracking a streak.</p>
+      <table id="streak-table" style="display: none;">
+        <thead>
+          <tr><th>Habit</th><th>Current</th><th>Best</th></tr>
+        </thead>
+        <tbody id="streak-rows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <main id="account" class="page" style="display: none;">
+    <h1>Account</h1>
+    <section class="card top-gap">
+      <p class="muted">Local profile stored in this browser.</p>
+      <form class="input-row top-gap" onsubmit="saveUsername(event)">
+        <input id="username" type="text" maxlength="24" placeholder="Display name" required />
+        <button type="submit">Save name</button>
+      </form>
+    </section>
+  </main>
+
+  <details id="scratchpad">
+    <summary>Quick note (N)</summary>
+    <textarea id="thought" rows="4" placeholder="Catch a thought for later..." oninput="saveNote()"></textarea>
+    <div class="row-between">
+      <small class="muted">Saved locally</small>
+      <button type="button" onclick="clearNote()">Clear</button>
+    </div>
+  </details>
+
+  <script src="app.js"></script>
+</body>
 </html>
